@@ -1072,6 +1072,7 @@ export namespace Workbook {
     const metadata = notebook.getMetadata('correxit');
     try {
       if (!metadata) throw Correxit.NO_CORREXIT_METADATA;
+
       const rubric = Rubric.normalize(metadata as Partial<Rubric.Locked>);
       const audit = Workbook.audit(workbook, rubric);
       if (!audit.ok) throw new Error.Invalid(`open error: ${audit.error}`);
