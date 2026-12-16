@@ -8,6 +8,7 @@ import { NotebookModelFactory, NotebookPanel } from '@jupyterlab/notebook';
 import { IRenderMime } from '@jupyterlab/rendermime';
 import { ITranslator } from '@jupyterlab/translation';
 import { find } from '@lumino/algorithm';
+import { JSONExt } from '@lumino/coreutils';
 import { Widget } from '@lumino/widgets';
 import { Correxit, Rubric, Workbook } from '..';
 import { Propagator } from '../ui/propagator';
@@ -1002,7 +1003,7 @@ If conversion fails, Correxit restores the original notebook.`
     caption: trans.__('Deletes Correxit metadata, keeps notebook content'),
     label: trans.__('Revert to notebook...'),
     execute: async (args: Partial<Credentials>) => {
-      const { workbook } = await reify({ path: args.path });
+      const { rubric, workbook } = await reify({ path: args.path });
       if (!workbook) return;
 
       const notebook = workbook.context.model.sharedModel;
@@ -1011,7 +1012,7 @@ If conversion fails, Correxit restores the original notebook.`
       );
       if (encrypted) {
         const choice = await request({
-          identifier: open(workbook) ? Workbook.identifier(workbook) : null,
+          identifier: recovery(workbook, rubric),
           path: workbook.context.path,
           purpose: 'recover',
           silent: false
@@ -1195,6 +1196,21 @@ successful, an unlocked rubric.
   }));
   disposables.push(factory);
   return disposables;
+}
+
+/** A damaged rubric may still identify the credential needed for recovery. */
+function recovery(
+  workbook: Workbook,
+  rubric: Rubric | null
+): Workbook.Identifier | null {
+  if (rubric) return Workbook.identifier(workbook, rubric);
+
+  const metadata = workbook.context.model.sharedModel.getMetadata('correxit');
+  const id = metadata && JSONExt.isObject(metadata) ? metadata.id : null;
+  if (typeof id !== 'string' || !id.trim()) return null;
+
+  const file = PathExt.basename(workbook.context.path) || null;
+  return { assignee: null, assignment: null, file, issue: null, rubric: id };
 }
 
 async function* translate(

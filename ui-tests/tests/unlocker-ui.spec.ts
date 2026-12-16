@@ -21,7 +21,7 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
     const student = 'cd'.repeat(32);
     const requests: string[] = [];
     const stored = new Map<string, string>();
-    let recovery = author;
+    let recovery = null;
     Object.assign(unlocker, {
       request: async function* ({ identifier, purpose }: any) {
         requests.push(purpose);
@@ -35,12 +35,11 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
           if (identifier?.assignee !== 'student@example.com')
             throw new Error('Wrong assignee');
         }
-        const key =
-          purpose === 'create'
-            ? author
-            : purpose === 'recover'
-              ? recovery
-              : student;
+        if (purpose === 'recover') {
+          recovery = identifier;
+          if (!stored.has(identifier?.rubric)) return;
+        }
+        const key = purpose === 'create' ? author : student;
         yield { key, passphrase: null };
       },
       store: async (id: string, key: string) => {
@@ -126,10 +125,12 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
       const damaged = workbook.context.model.toJSON();
       (damaged.metadata.correxit as any).cxtformat = 999;
       Workbook.restore(workbook, damaged);
-      recovery = student;
       await app.commands.execute('correxit:reset');
       return {
         issued: { directory, paths: [path] },
+        recovery,
+        rubric: created.id,
+        file: workbook.context.path.split('/').pop(),
         saved,
         unlocked,
         encrypted,
@@ -178,12 +179,54 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
     'submit',
     'recover'
   ]);
+  expect(result.recovery).toEqual({
+    rubric: result.rubric,
+    file: result.file,
+    assignee: null,
+    assignment: null,
+    issue: null
+  });
   expect(result.recovered).toBe('student answer');
   expect(result.reference).toBe(true);
   expect(result.reset).toBe(true);
   await cleanup(page, result.issued);
   await expect(page.locator('.jp-Dialog')).toHaveCount(0);
   await dispose();
+});
+
+test('recovery still accepts cancellation when the rubric ID is unreadable', async ({
+  page
+}) => {
+  const { dispose } = await setup(page, [
+    { id: 'answer', source: '-----BEGIN PGP MESSAGE-----' }
+  ]);
+  try {
+    const requests = await page.evaluate(async () => {
+      const { Correxit } = (window as any).__correxit__;
+      const app = (window as any).jupyterapp;
+      const notebook = app.shell.currentWidget.context.model.sharedModel;
+      const unlocker = await app.resolveRequiredService(Correxit.Unlocker);
+      const previous = unlocker.request;
+      const requests: unknown[] = [];
+      unlocker.request = async function* ({ identifier, purpose }: any) {
+        requests.push([purpose, identifier]);
+      };
+      try {
+        for (const metadata of [{}, { id: 42 }, { id: '' }, { id: ' ' }]) {
+          notebook.setMetadata('correxit', metadata);
+          await app.commands.execute('correxit:reset');
+          if (!notebook.getMetadata('correxit'))
+            throw new Error('Unexpected reset');
+        }
+        return requests;
+      } finally {
+        unlocker.request = previous;
+      }
+    });
+    expect(requests).toEqual(Array(4).fill(['recover', null]));
+  } finally {
+    await dispose();
+  }
 });
 
 for (const stage of ['request', 'store']) {
