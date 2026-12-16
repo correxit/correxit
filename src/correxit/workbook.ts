@@ -1039,7 +1039,9 @@ export namespace Workbook {
     const { [id]: _, ...interventions } = kept.interventions;
     const report = {
       ...kept,
-      interventions: intervention ? { ...interventions, [id]: intervention } : interventions
+      interventions: intervention
+        ? { ...interventions, [id]: intervention }
+        : interventions
     };
     return update(workbook, await Rubric.sign(rubric, report));
   }
