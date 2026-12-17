@@ -3538,6 +3538,34 @@ test('recovers encrypted cells after metadata corruption', async ({ page }) => {
   await dispose();
 });
 
+test('recovery stops if the notebook changes', async ({ page }) => {
+  const { dispose } = await setup(page, [{ id: 'ref', source: 'hidden' }]);
+  try {
+    const result = await page.evaluate(async () => {
+      const { Workbook } = (window as any).__correxit__;
+      const panel = (window as any).jupyterapp.shell.currentWidget;
+      const notebook = panel.context.model.sharedModel;
+      const key = 'ab'.repeat(32);
+      const { replacement } = await Workbook.Cell.encrypt(panel, 'ref', key);
+      const damaged = panel.context.model.toJSON();
+      damaged.cells = [replacement];
+      damaged.metadata.correxit = { id: 'original' };
+      Workbook.restore(panel, damaged);
+
+      const pending = Workbook.recover(panel, { key, passphrase: null });
+      notebook.setMetadata('correxit', { id: 'replacement' });
+      const count = await pending;
+      return {
+        count,
+        encrypted: notebook.cells[0].getSource() === replacement.source
+      };
+    });
+    expect(result).toEqual({ count: 0, encrypted: true });
+  } finally {
+    await dispose();
+  }
+});
+
 test('recovers zero cells with wrong passphrase', async ({ page }) => {
   const { dispose } = await setup(page, [
     { id: 'ref', source: 'secret stuff' },

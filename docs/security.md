@@ -305,9 +305,20 @@ external system.
    contents before writing any replacement. Only then is `seal` cleared.
 
 Missing issued cells or references fail assigned format-2 unlock in both live
-and headless notebooks. `Workbook.recover` remains the explicit forensic escape
-hatch for damaged workbooks. Student revision can still recover remaining cells
-in a live notebook, but that repair is not grading or collection authority.
+and headless notebooks. Student revision can still recover remaining cells in
+a live notebook.
+
+### Forensic recovery
+
+When the sidebar shows **Unreadable workbook**, save a copy before choosing
+**Revert to notebook**. Reverting overwrites the file and removes all Correxit
+metadata, including any encrypted private keys. Without those keys, cells that
+remain encrypted may be unrecoverable.
+
+The [Unlocker](plugins.md#unlocker) may use a surviving rubric ID to look up
+credentials. It must authorize access independently. `Workbook.recover`
+attempts to decrypt individual cells. It cannot restore the rubric or grades.
+Recovery grants no grading or collection authority.
 
 ### Payload Binding
 

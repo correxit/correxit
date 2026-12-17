@@ -205,7 +205,8 @@
     border-left-color: var(--jp-border-color3);
   }
 
-  &.cxt-mod-submitted {
+  &.cxt-mod-submitted,
+  &.cxt-mod-unreadable {
     border-left-color: var(--jp-warn-color1);
   }
 

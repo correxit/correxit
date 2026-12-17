@@ -1123,12 +1123,20 @@ export namespace Workbook {
     workbook: Workbook,
     credentials: security.Secret | string
   ): Promise<number> {
-    const notebook = workbook.context.model.sharedModel;
+    const { context } = workbook;
+    const { path } = context;
+    const notebook = context.model.sharedModel;
     const { assignee, id, keys } = forensic(
       notebook.getMetadata('correxit') as unknown
     );
     if (!id) return 0;
 
+    // Prepared replacements belong to the notebook we started decrypting.
+    const started = revision(workbook);
+    const changed = () =>
+      context.isDisposed ||
+      context.path !== path ||
+      revision(workbook) !== started;
     const key = await security.derive(credentials, id);
     const recipients: security.PrivateKey[] = [];
     const types = new Set(['code', 'markdown', 'raw']);
@@ -1143,6 +1151,7 @@ export namespace Workbook {
     };
     await rescue(keys?.private?.author, key, recipients);
     await rescue(keys?.private?.assignee, key, recipients);
+    if (changed()) return 0;
 
     const prepared: Recovered[] = [];
     for (const [index, cell] of notebook.cells.entries()) {
@@ -1150,6 +1159,7 @@ export namespace Workbook {
       if (!security.encrypted(source)) continue;
 
       const { payload, recovered } = await reveal(source, key, recipients);
+      if (changed()) return 0;
       if (!recovered && !payload) continue;
 
       const raw = cell.getMetadata('jupyter');
