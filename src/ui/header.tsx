@@ -26,6 +26,7 @@ const {
   distribute,
   draft,
   lock,
+  reset,
   revise,
   submit,
   unlock
@@ -234,6 +235,8 @@ export const Header: React.FC<{
     );
   }
 
+  if (!rubric && commands.isEnabled(reset)) return <Recovery trans={trans} />;
+
   const score = rubric
     ? Rubric.Assignment.summary(rubric.assignment.report, rubric.assignment)
     : null;
@@ -308,6 +311,37 @@ export const Header: React.FC<{
     </section>
   );
 };
+
+function Recovery({ trans }: { trans: TranslationBundle }) {
+  return (
+    <section
+      aria-label={trans.__('Workbook summary')}
+      className="correxit-sidebar-header"
+    >
+      <div className="correxit-sidebar-inner-header">
+        <h4>{trans.__('Unreadable workbook')}</h4>
+      </div>
+      <div className="correxit-sidebar-phase cxt-mod-unreadable" role="status">
+        <strong>{trans.__('Cell recovery')}</strong>
+        <div className="correxit-sidebar-phase-copy">
+          {trans.__(
+            'Correxit can try to decrypt cells with your passphrase or key.'
+          )}{' '}
+          {trans.__('It cannot restore the rubric or grades.')}
+        </div>
+      </div>
+      <div className="correxit-sidebar-next">
+        <strong>{trans.__('Save a copy first')}</strong>
+        <div className="correxit-sidebar-next-body">
+          {trans.__(
+            'Reverting overwrites this file and removes all Correxit metadata.'
+          )}{' '}
+          {trans.__('Cells that remain encrypted may be unrecoverable.')}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function useUnstarted(
   workbook: Workbook | null,

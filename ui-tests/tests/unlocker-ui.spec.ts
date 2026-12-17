@@ -21,7 +21,7 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
     const student = 'cd'.repeat(32);
     const requests: string[] = [];
     const stored = new Map<string, string>();
-    let recovery = author;
+    let recovery = null;
     Object.assign(unlocker, {
       request: async function* ({ identifier, purpose }: any) {
         requests.push(purpose);
@@ -35,12 +35,11 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
           if (identifier?.assignee !== 'student@example.com')
             throw new Error('Wrong assignee');
         }
-        const key =
-          purpose === 'create'
-            ? author
-            : purpose === 'recover'
-              ? recovery
-              : student;
+        if (purpose === 'recover') {
+          recovery = identifier;
+          if (!stored.has(identifier?.rubric)) return;
+        }
+        const key = purpose === 'create' ? author : student;
         yield { key, passphrase: null };
       },
       store: async (id: string, key: string) => {
@@ -126,10 +125,12 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
       const damaged = workbook.context.model.toJSON();
       (damaged.metadata.correxit as any).cxtformat = 999;
       Workbook.restore(workbook, damaged);
-      recovery = student;
       await app.commands.execute('correxit:reset');
       return {
         issued: { directory, paths: [path] },
+        recovery,
+        rubric: created.id,
+        file: workbook.context.path.split('/').pop(),
         saved,
         unlocked,
         encrypted,
@@ -178,12 +179,132 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
     'submit',
     'recover'
   ]);
+  expect(result.recovery).toEqual({
+    rubric: result.rubric,
+    file: result.file,
+    assignee: null,
+    assignment: null,
+    issue: null
+  });
   expect(result.recovered).toBe('student answer');
   expect(result.reference).toBe(true);
   expect(result.reset).toBe(true);
   await cleanup(page, result.issued);
   await expect(page.locator('.jp-Dialog')).toHaveCount(0);
   await dispose();
+});
+
+test('the sidebar explains recovery for an unreadable workbook', async ({
+  page
+}) => {
+  const { dispose } = await setup(page, [
+    { id: 'answer', source: '-----BEGIN PGP MESSAGE-----' }
+  ]);
+  try {
+    await page.evaluate(async () => {
+      await (window as any).jupyterapp.commands.execute('correxit:launch');
+    });
+    const sidebar = page.locator('#correxit-sidebar');
+    const heading = sidebar.getByRole('heading', {
+      name: 'Unreadable workbook'
+    });
+    await expect(sidebar).toContainText('Convert this notebook');
+    await expect(heading).toHaveCount(0);
+
+    await page.evaluate(() => {
+      const panel = (window as any).jupyterapp.shell.currentWidget;
+      panel.context.model.sharedModel.setMetadata('correxit', { id: 'broken' });
+    });
+    await expect(heading).toBeVisible();
+    await expect(sidebar).not.toContainText('Convert this notebook');
+    await expect(sidebar).toContainText('try to decrypt cells');
+    await expect(sidebar).toContainText('cannot restore the rubric or grades');
+    await expect(sidebar).toContainText('Save a copy first');
+    await expect(sidebar).toContainText('overwrites this file');
+    await expect(sidebar).toContainText('removes all Correxit metadata');
+    await expect(sidebar).toContainText('may be unrecoverable');
+
+    const revert = sidebar.getByRole('button');
+    await expect(revert).toHaveAccessibleName('Revert to notebook...');
+    await revert.click();
+    const dialog = page.locator('.jp-Dialog');
+    await expect(dialog).toContainText('Recover encrypted cells');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toContainText('Reset without recovering?');
+    await dialog.getByRole('button', { name: /^ok$/i }).click();
+    await expect(sidebar).toContainText('Convert this notebook');
+    await expect(heading).toHaveCount(0);
+  } finally {
+    await dispose();
+  }
+});
+
+test('recovery can be cancelled without a rubric ID', async ({ page }) => {
+  const { dispose } = await setup(page, [
+    { id: 'answer', source: '-----BEGIN PGP MESSAGE-----' }
+  ]);
+  try {
+    const requests = await page.evaluate(async () => {
+      const { Correxit } = (window as any).__correxit__;
+      const app = (window as any).jupyterapp;
+      const notebook = app.shell.currentWidget.context.model.sharedModel;
+      const unlocker = await app.resolveRequiredService(Correxit.Unlocker);
+      const previous = unlocker.request;
+      const requests: unknown[] = [];
+      unlocker.request = async function* ({ identifier, purpose }: any) {
+        requests.push([purpose, identifier]);
+      };
+      try {
+        for (const metadata of [{}, { id: 42 }, { id: '' }, { id: ' ' }]) {
+          notebook.setMetadata('correxit', metadata);
+          await app.commands.execute('correxit:reset');
+          if (!notebook.getMetadata('correxit'))
+            throw new Error('Unexpected reset');
+        }
+        return requests;
+      } finally {
+        unlocker.request = previous;
+      }
+    });
+    expect(requests).toEqual(Array(4).fill(['recover', null]));
+  } finally {
+    await dispose();
+  }
+});
+
+test('recovery ignores a decision for a replaced rubric', async ({ page }) => {
+  const { dispose } = await setup(page, [
+    { id: 'answer', source: '-----BEGIN PGP MESSAGE-----' }
+  ]);
+  try {
+    const result = await page.evaluate(async () => {
+      const { Correxit, Workbook } = (window as any).__correxit__;
+      const app = (window as any).jupyterapp;
+      const panel = app.shell.currentWidget;
+      const notebook = panel.context.model.sharedModel;
+      const unlocker = await app.resolveRequiredService(Correxit.Unlocker);
+      const previous = unlocker.request;
+      const requested: string[] = [];
+      notebook.setMetadata('correxit', { id: 'original' });
+      unlocker.request = async function* ({ identifier }: any) {
+        requested.push(identifier.rubric);
+        const replacement = panel.context.model.toJSON();
+        replacement.metadata.correxit = { id: 'replacement' };
+        Workbook.restore(panel, replacement);
+        yield null;
+      };
+      try {
+        await app.commands.execute('correxit:reset');
+        return { requested, metadata: notebook.getMetadata('correxit') };
+      } finally {
+        unlocker.request = previous;
+      }
+    });
+    expect(result.requested).toEqual(['original']);
+    expect(result.metadata).toEqual({ id: 'replacement' });
+  } finally {
+    await dispose();
+  }
 });
 
 for (const stage of ['request', 'store']) {

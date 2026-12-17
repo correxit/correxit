@@ -18,10 +18,12 @@ export const Body: React.FC<{
   workbook: Workbook;
 }> = ({ commands, trans, workbook }) => {
   const rubric = Workbook.open(workbook, true);
+  if (!rubric) return null;
+
   const active = Workbook.headed(workbook)
     ? workbook.content.activeCell?.model.id
     : state.cursor();
-  if (!rubric || !active) {
+  if (!active) {
     return (
       <section
         aria-label={trans.__('Cell controls')}

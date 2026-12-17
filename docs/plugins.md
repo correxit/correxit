@@ -278,9 +278,17 @@ Cancellation or failed key storage leaves the notebook unchanged; a later
 creation attempt gets a fresh ID. Providers must tolerate abandoned requests.
 An overlapping conversion of the same notebook does not start another request.
 
-Other purposes may receive `identifier: null` when no readable rubric exists,
-such as recovery from damaged metadata. With `silent: true`, return available
-credentials without opening prompts or sign-in dialogs.
+Other purposes may receive `identifier: null` when no readable rubric exists.
+
+For `recover`, Correxit first tries to open the rubric. If that fails, it
+reads `metadata.correxit.id` directly. A missing, blank, or non-string ID
+leaves `identifier` null. Otherwise, the ID supplies `identifier.rubric` and
+the notebook basename supplies `file`. The remaining fields (`assignee`,
+`assignment`, and `issue`) are null. Use the ID only to look up credentials.
+Authorize access independently.
+
+With `silent: true`, return available credentials without opening prompts or
+sign-in dialogs.
 
 | Purpose   | Credential | Use                                                           |
 | --------- | ---------- | ------------------------------------------------------------- |

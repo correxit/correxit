@@ -8,6 +8,7 @@ import { NotebookModelFactory, NotebookPanel } from '@jupyterlab/notebook';
 import { IRenderMime } from '@jupyterlab/rendermime';
 import { ITranslator } from '@jupyterlab/translation';
 import { find } from '@lumino/algorithm';
+import { JSONExt } from '@lumino/coreutils';
 import { Widget } from '@lumino/widgets';
 import { Correxit, Rubric, Workbook } from '..';
 import { Propagator } from '../ui/propagator';
@@ -286,6 +287,7 @@ export function commands(
     }
     yield { type: 'retried', slots: [total] };
   };
+
   const disposables = [];
   disposables.push(commands.addCommand(CommandIDs.assign, {
     icon: Icons.assignment,
@@ -1001,40 +1003,49 @@ If conversion fails, Correxit restores the original notebook.`
     isVisible: () => commands.isEnabled(CommandIDs.reset),
     caption: trans.__('Deletes Correxit metadata, keeps notebook content'),
     label: trans.__('Revert to notebook...'),
-    execute: async (args: Partial<Credentials>) => {
-      const { workbook } = await reify({ path: args.path });
+    execute: async (args: Partial<security.Secret>) => {
+      const workbook = active();
       if (!workbook) return;
 
-      const notebook = workbook.context.model.sharedModel;
-      const encrypted = notebook.cells.some(
-        cell => security.encrypted(cell.getSource())
+      const { context } = workbook;
+      const { path } = context;
+      const rubric = open(workbook);
+      const started = Workbook.revision(workbook);
+      const same = () =>
+        !context.isDisposed && context.path === path && open(workbook) === rubric;
+      const unchanged = () => same() && Workbook.revision(workbook) === started;
+      const reset = async () => {
+        if (!same()) return;
+        await Workbook.reset(workbook);
+        await save(workbook, false);
+      };
+
+      const notebook = context.model.sharedModel;
+      const encrypted = notebook.cells.some(cell =>
+        security.encrypted(cell.getSource())
       );
       if (encrypted) {
-        const choice = await request({
-          identifier: open(workbook) ? Workbook.identifier(workbook) : null,
-          path: workbook.context.path,
-          purpose: 'recover',
-          silent: false
-        }, args);
-        if (!choice) return;
-        if (choice.secret) {
-          const recovered = await Workbook.recover(workbook, choice.secret);
-          if (!recovered) {
-            const { button } = await showDialog({
-              title: trans.__('Recovery failed'),
-              body: trans.__('No cells could be decrypted. Reset anyway?')
-            });
-            if (!button.accept) return;
-          }
-        }
-      } else {
-        const title = trans.__('Revert to notebook');
-        const body = commands.caption(CommandIDs.reset);
-        const { button } = await showDialog({ body, title });
-        if (!button.accept) return;
+        const identifier = recovery(workbook, rubric);
+        const choice = await request(
+          { identifier, path, purpose: 'recover', silent: false },
+          args
+        );
+        if (!choice || !unchanged()) return;
+        if (!choice.secret) return reset();
+
+        const recovered = await Workbook.recover(workbook, choice.secret);
+        if (recovered) return reset();
+        if (!unchanged()) return;
       }
-      await Workbook.reset(workbook);
-      await save(workbook, false);
+
+      const title = encrypted
+        ? trans.__('Recovery failed')
+        : trans.__('Revert to notebook');
+      const body = encrypted
+        ? trans.__('No cells could be decrypted. Reset anyway?')
+        : commands.caption(CommandIDs.reset);
+      const accepted = await input.confirm({ title, body });
+      if (accepted && unchanged()) await reset();
     }
   }));
   disposables.push(commands.addCommand(CommandIDs.reweight, {
@@ -1195,6 +1206,21 @@ successful, an unlocked rubric.
   }));
   disposables.push(factory);
   return disposables;
+}
+
+/** A damaged rubric may still identify the credential needed for recovery. */
+function recovery(
+  workbook: Workbook,
+  rubric: Rubric | null
+): Workbook.Identifier | null {
+  if (rubric) return Workbook.identifier(workbook, rubric);
+
+  const metadata = workbook.context.model.sharedModel.getMetadata('correxit');
+  const id = metadata && JSONExt.isObject(metadata) ? metadata.id : null;
+  if (typeof id !== 'string' || !id.trim()) return null;
+
+  const file = PathExt.basename(workbook.context.path) || null;
+  return { assignee: null, assignment: null, file, issue: null, rubric: id };
 }
 
 async function* translate(
