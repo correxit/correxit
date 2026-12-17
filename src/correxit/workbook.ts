@@ -1126,9 +1126,7 @@ export namespace Workbook {
     const { context } = workbook;
     const { path } = context;
     const notebook = context.model.sharedModel;
-    const { assignee, id, keys } = forensic(
-      notebook.getMetadata('correxit') as unknown
-    );
+    const { assignee, id, keys } = forensic(notebook.getMetadata('correxit'));
     if (!id) return 0;
 
     // Prepared replacements belong to the notebook we started decrypting.
