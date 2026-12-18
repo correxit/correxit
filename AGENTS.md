@@ -94,9 +94,12 @@ with newlines, and hash with SHA-256. The seal detects corruption. It
 cannot prove authorship.
 
 Keep the decrypted private key local to `Workbook.unlock()`. Verify the
-seal before unsealing. Check each payload's assignee and cell ID.
-Prepare all replacements and authenticate the resulting notebook
-**before writing any cell**.
+seal before unsealing. If a rubric cell is missing, headless unlock fails
+immediately. Headed unlock skips the seal check in that case.
+
+Check each payload's assignee and cell ID. Prepare all replacements and
+authenticate the resulting notebook **before writing any cell**. Missing
+issued cells still fail authentication.
 
 ### Grade and collect
 
