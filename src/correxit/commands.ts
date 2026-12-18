@@ -59,6 +59,7 @@ type Cell = Rubric.Cell;
 type CellToolbar = Rubric.Cell.Toolbar;
 type Credentials = Workbook.Credentials;
 type Headless = Workbook.Headless;
+type Target = Credentials & { context: string | null; view: string | null };
 type Reified =
   | { handle: Credentials | null; rubric: null; workbook: null }
   | { handle: Credentials | null; rubric: null; workbook: Workbook }
@@ -146,31 +147,27 @@ export function commands(
   };
   const files = (paths: string[], parent: string): string[] | null => {
     const folder = parent || '.';
-    const root = PathExt.resolve(folder || '.');
-    const files = Array.from(
-      new Set(
-        paths.map(path => {
-          const full = PathExt.resolve(path);
-          if (full === root) {
-            throw new Error.Invalid(
-              trans.__('Select one or more files in "%1".', folder)
-            );
-          }
+    const root = PathExt.resolve(folder);
+    const names = paths.map(path => {
+      const full = PathExt.resolve(path);
+      if (full === root) {
+        throw new Error.Invalid(
+          trans.__('Select one or more files in "%1".', folder)
+        );
+      }
 
-          const name = PathExt.basename(path);
-          if (PathExt.resolve(folder, name) !== full) {
-            throw new Error.Invalid(
-              trans.__(
-                'Files must be in (%1). Move or copy them there to select them.',
-                folder
-              )
-            );
-          }
-          return name;
-        })
-      )
-    );
-    return files.length ? files : null;
+      const name = PathExt.basename(path);
+      if (PathExt.resolve(folder, name) !== full) {
+        throw new Error.Invalid(
+          trans.__(
+            'Files must be in (%1). Move or copy them there to select them.',
+            folder
+          )
+        );
+      }
+      return name;
+    });
+    return names.length ? [...new Set(names)] : null;
   };
   const outputs = (workbook: Workbook, rubric: Rubric): string[] => {
     const secrets = new Set(
@@ -185,29 +182,28 @@ export function commands(
         : [];
     });
   };
-  const reify = async (
-    args: Partial<Credentials & { context: string | null; view: string | null }>
-  ): Promise<Reified> => {
+  const reify = async (args: Partial<Target>): Promise<Reified> => {
     const handle = Workbook.Credentials.normalize(args);
-    // An explicit view must still exist; never fall back to its path or focus.
-    const panel =
-      args.view &&
-      find(
+    let workbook: Workbook | null;
+
+    // A closed view or released context must never redirect a command.
+    if (args.context) {
+      workbook = state.resolve(args.context);
+    } else if (args.view) {
+      const panel = find(
         shell.widgets('main'),
         widget =>
           widget instanceof NotebookPanel && widget.content.id === args.view
       );
-    const workbook = args.context
-      ? state.resolve(args.context)
-      : args.view
-        ? panel instanceof NotebookPanel
-          ? panel
-          : null
-        : handle
-          ? await fetch(handle)
-          : active();
-    const rubric = open(workbook);
-    return { handle, rubric, workbook } as Reified;
+      workbook = panel instanceof NotebookPanel ? panel : null;
+    } else if (handle) {
+      workbook = await fetch(handle);
+    } else {
+      workbook = active();
+    }
+
+    if (!workbook) return { handle, rubric: null, workbook };
+    return { handle, rubric: open(workbook), workbook };
   };
   const deliver = async (
     args: Partial<Credentials & { quiet: boolean; silent: boolean }>
@@ -323,14 +319,7 @@ export function commands(
       isVisible: () => commands.isEnabled(CommandIDs.assign),
       label: trans.__('Assign workbook...'),
       execute: async (
-        args: Partial<
-          Credentials &
-            Assignment & {
-              rubric: string;
-              context: string | null;
-              view: string | null;
-            }
-        >
+        args: Partial<Target & Assignment & { rubric: string }>
       ) => {
         const { workbook } = await reify(args);
         if (
@@ -339,7 +328,7 @@ export function commands(
           workbook.content?.isDisposed
         )
           return null;
-        // Re-read after resolution: the originating rubric may have been replaced.
+        // The rubric may have changed while we resolved the workbook.
         const rubric = open(workbook);
         if (!rubric || (args.rubric && args.rubric !== rubric.id)) return null;
         return (await Workbook.assign(workbook, args)).assignment;
@@ -913,14 +902,14 @@ If conversion fails, Correxit restores the original notebook.`
   disposables.push(
     commands.addCommand(CommandIDs.inject, {
       label: trans.__('Inject one Correxit monitor emission'),
-      execute: () =>
-        (fired => {
-          return (emission: Workbook | null) => {
-            if (fired) return;
-            fired = true;
-            injector(emission);
-          };
-        })(false)
+      execute: () => {
+        let fired = false;
+        return (emission: Workbook | null) => {
+          if (fired) return;
+          fired = true;
+          injector(emission);
+        };
+      }
     })
   );
   disposables.push(
@@ -1309,7 +1298,7 @@ If conversion fails, Correxit restores the original notebook.`
               choice.secret
             );
             sealed = await Workbook.submit(workbook, recipients);
-            // Keep the sealed submission even if the provider declines or fails.
+            // Keep the seal even if the provider declines or fails.
             await save(workbook, false);
           }
           if (await Workbook.deliver(workbook, sealed, submitter))

@@ -180,7 +180,7 @@ export namespace Assignment {
     return { encrypted, notebook };
   }
 
-  /** Authenticate issued grading contents without treating student answers as fixed. */
+  /** Authenticate issued contents while allowing students to edit answers. */
   export async function authenticate(
     notebook: INotebookContent,
     rubric: Rubric.Unlocked

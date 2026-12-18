@@ -128,7 +128,7 @@ export namespace Workbook {
 
   const revisions = new WeakMap<INotebookModel, number>();
 
-  /** Identify edits to notebook content, including edits that leave the rubric intact. */
+  /** Track notebook edits even when the rubric stays the same. */
   export function revision(workbook: Workbook): number {
     const { model } = workbook.context;
     if (!revisions.has(model)) {
@@ -140,7 +140,7 @@ export namespace Workbook {
     return revisions.get(model)!;
   }
 
-  // Locked rubrics also have a shared metadata copy, which a reload can replace.
+  // A reload can replace the locked rubric in shared metadata.
   const current = (workbook: Workbook, rubric: Rubric, expected?: number) =>
     !workbook.context.isDisposed &&
     get(workbook) === rubric &&
@@ -151,7 +151,7 @@ export namespace Workbook {
         rubric
       ));
 
-  /** Record a certified grade; a declined collection leaves its receipt intact. */
+  /** Record a certified grade. A decline preserves any prior receipt. */
   export async function record(
     certified: Certified,
     collector: Collector
@@ -330,33 +330,25 @@ export namespace Workbook {
     for (const cell of notebook.cells)
       cell.transact(() => cell.setMetadata('editable', false));
   };
-  const [get, set, generation] = (pool => {
-    // Cloned views share both the latest rubric and persistence ownership.
-    const get = (workbook: Workbook) =>
-      pool.get(workbook.context.model.sharedModel)?.rubric ?? null;
-    const generation = (workbook: Workbook) =>
-      pool.get(workbook.context.model.sharedModel)?.generation ?? 0;
-    const set = (workbook: Workbook, rubric: Rubric | null) => {
-      // A lock boundary invalidates signing saves, even after unlocking again.
-      const next =
-        generation(workbook) +
-        (get(workbook)?.locked !== rubric?.locked ? 1 : 0);
-      pool.set(workbook.context.model.sharedModel, {
-        rubric,
-        generation: next
-      });
-    };
-    return [get, set, generation] as const;
-  })(
-    new WeakMap<
-      INotebookModel['sharedModel'],
-      {
-        rubric: Rubric | null;
-        generation: number;
-      }
-    >()
-  );
-  const writes = new WeakMap<INotebookModel['sharedModel'], Promise<void>>();
+
+  // Cloned views share the rubric and its pending writes.
+  type Shared = INotebookModel['sharedModel'];
+  type Entry = { rubric: Rubric | null; generation: number };
+  const pool = new WeakMap<Shared, Entry>();
+  const get = (workbook: Workbook) =>
+    pool.get(workbook.context.model.sharedModel)?.rubric ?? null;
+  const generation = (workbook: Workbook) =>
+    pool.get(workbook.context.model.sharedModel)?.generation ?? 0;
+  const set = (workbook: Workbook, rubric: Rubric | null) => {
+    const notebook = workbook.context.model.sharedModel;
+    const previous = pool.get(notebook);
+    // Locking invalidates pending signatures even if we unlock again.
+    const changed = previous?.rubric?.locked !== rubric?.locked;
+    const generation = (previous?.generation ?? 0) + (changed ? 1 : 0);
+    pool.set(notebook, { rubric, generation });
+  };
+
+  const writes = new WeakMap<Shared, Promise<void>>();
   const failed = new WeakSet<Promise<void>>();
   const settled = async (
     workbook: Workbook,
@@ -406,8 +398,7 @@ export namespace Workbook {
     submitted !== assignment.submitted ||
     (roster !== assignment.roster &&
       (roster.length !== assignment.roster.length ||
-        roster.some((record, i) => record !== assignment.roster[i]))) ||
-    false;
+        roster.some((record, i) => record !== assignment.roster[i])));
   const transact = (workbook: Workbook, prepared: Cell.Prepared[]): void => {
     if (!prepared.length) return;
     const notebook = workbook.context.model.sharedModel;
@@ -747,8 +738,8 @@ export namespace Workbook {
   }
 
   /**
-   * Convert a notebook, retaining a proposed rubric's identity. Take any rollback
-   * checkpoint after custody succeeds, immediately before the first notebook write.
+   * Keep the proposed rubric ID throughout conversion. Take the rollback
+   * checkpoint after key storage succeeds, just before the first write.
    */
   export async function convert(
     workbook: Workbook,
@@ -831,27 +822,20 @@ export namespace Workbook {
     const empty = new Map() as Rubric.Outputs;
     const expand = (grade: Grade, outputs: Rubric.Outputs) =>
       verbose ? { ...grade, outputs } : grade;
-    if (!opened) {
-      const score: Rubric.Score = {
-        ...Rubric.Score.UNSCORED,
-        code: 'missing-rubric'
-      };
-      return expand(
+    const failure = (score: Rubric.Score) =>
+      expand(
         { path, resolved: false, score, spec: null, verified: false },
         empty
       );
-    }
+
+    if (!opened)
+      return failure({ ...Rubric.Score.UNSCORED, code: 'missing-rubric' });
 
     // Re-audit to get the repaired rubric: headed workbooks remove
     // orphaned references and drop impossible cells, headless ones fail.
     const audited = audit(workbook, opened);
-    if (!audited.ok) {
-      const score = { ...Rubric.Score.UNSCORED, comment: audited.error };
-      return expand(
-        { path, resolved: false, score, spec: null, verified: false },
-        empty
-      );
-    }
+    if (!audited.ok)
+      return failure({ ...Rubric.Score.UNSCORED, comment: audited.error });
 
     const rubric = audited.rubric;
     if (!rubric.locked) {
@@ -870,16 +854,8 @@ export namespace Workbook {
     const result = manual
       ? { spec: null, outputs: new Map() as Rubric.Outputs }
       : await execute(workbook, rubric, id);
-    if (!result) {
-      const score: Rubric.Score = {
-        ...Rubric.Score.UNSCORED,
-        code: 'error-execute'
-      };
-      return expand(
-        { path, resolved: false, score, spec: null, verified: false },
-        empty
-      );
-    }
+    if (!result)
+      return failure({ ...Rubric.Score.UNSCORED, code: 'error-execute' });
 
     const { score, summary } = Rubric.Assignment;
     const { outputs, spec } = result;
@@ -895,12 +871,9 @@ export namespace Workbook {
       : summary(report, rubric.assignment);
     const missing = ({ id, is, references }: Rubric.Cell) => {
       if (is === 'reviewable') return false;
-      return (
-        !outputs.has(id) ||
-        ((is === 'comparable' || is === 'correctable') && references
-          ? references.some(referent => !outputs.has(referent))
-          : false)
-      );
+      if (!outputs.has(id)) return true;
+      if (is !== 'comparable' && is !== 'correctable') return false;
+      return !!references && references.some(id => !outputs.has(id));
     };
     const unresolved = (cell: Rubric.Cell) => {
       const { status } = Rubric.Score.get(report.scores, cell.id) || {};
@@ -1015,9 +988,7 @@ export namespace Workbook {
     outputs: Rubric.Outputs;
   } | null> {
     const { execute } = Rubric.Cell;
-    const {
-      model: { cells }
-    } = workbook.context;
+    const { cells } = workbook.context.model;
     const position = (target: string) =>
       1 + findIndex(cells, ({ id }) => id === target);
     const scan = (cell: Rubric.Cell) =>
@@ -1400,7 +1371,7 @@ export namespace Workbook {
     return current(workbook, await acknowledge(workbook, receipt));
   }
 
-  /** Snapshot and verify the sealed notebook before handing it to a submitter. */
+  /** Snapshot and verify the sealed notebook before delivery. */
   export async function submission(
     workbook: Workbook
   ): Promise<Submitter.Payload> {
@@ -1528,7 +1499,7 @@ export namespace Workbook {
       set(workbook, current);
       if (current) {
         const locked = await Rubric.lock(current);
-        // A newer update owns persistence, even if this encryption finishes last.
+        // Only the latest update may write, even if encryption ends late.
         if (get(workbook) === current) notebook.setMetadata('correxit', locked);
       } else {
         notebook.deleteMetadata('correxit');

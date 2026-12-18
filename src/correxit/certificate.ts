@@ -10,6 +10,17 @@ type TranslationBundle = IRenderMime.TranslationBundle;
 
 const ID = 'correxit-workbook-certificate';
 const { has, timestamp } = Rubric;
+const icons = new Map<Rubric.Score.Status, string>([
+  ['correct', '✅'],
+  ['incorrect', '❌'],
+  ['partial', '⚠️']
+]);
+
+function preview(source: string): string {
+  const lines = source.split('\n');
+  const first = lines.find(line => line.trim())?.trim() ?? '';
+  return first.length > 40 ? first.slice(0, 40) + '…' : first;
+}
 
 /** Remove the score report when a certified workbook becomes editable. */
 export function remove(workbook: Workbook): void {
@@ -61,7 +72,7 @@ export async function record(
   return true;
 }
 
-/** Append or replace the score report cell and freeze the certified workbook. */
+/** Insert or replace the score report and freeze the certified workbook. */
 export function render(
   workbook: Workbook,
   grade: Grade,
@@ -86,28 +97,9 @@ export function render(
   const position = Object.fromEntries(
     cells.map(({ id }, index) => [id, index + 1])
   );
-  const preview = Object.fromEntries(
-    cells.map(cell => {
-      const line =
-        cell
-          .getSource()
-          .split('\n')
-          .find(line => line.trim()) ?? '';
-      const trimmed = line.trim();
-      return [
-        cell.id,
-        trimmed.length > 40 ? trimmed.slice(0, 40) + '\u2026' : trimmed
-      ];
-    })
+  const previews = Object.fromEntries(
+    cells.map(cell => [cell.id, preview(cell.getSource())])
   );
-  const icon = (status: Rubric.Score.Status) =>
-    status === 'correct'
-      ? '\u2705'
-      : status === 'incorrect'
-        ? '\u274c'
-        : status === 'partial'
-          ? '\u26a0\ufe0f'
-          : '--';
   const lines: string[] = [
     '---',
     '',
@@ -144,13 +136,14 @@ export function render(
       const cell = Rubric.get(rubric, id)!;
       const scored = Rubric.Score.resolve(report, id);
       const points = scored ? `${scored.points} / ${scored.possible}` : '–';
+      const icon = icons.get(scored?.status ?? 'unscored') ?? '--';
       const comment = scored?.comment || '';
       lines.push(
         `| ${position[id]}` +
-          ` | \`${preview[id] || id}\`` +
+          ` | \`${previews[id] || id}\`` +
           ` | ${cell.is}` +
           ` | ${points}` +
-          ` | ${icon(scored?.status ?? 'unscored')}` +
+          ` | ${icon}` +
           ` | ${comment} |`
       );
     }

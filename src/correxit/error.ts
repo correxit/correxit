@@ -50,44 +50,33 @@ export class Plugin extends Error {
   name = 'Plugin' as const;
 }
 
+type Title = (trans: IRenderMime.TranslationBundle) => string;
+
+const titles = new Map<string, Title>([
+  ['Decrypt', trans => trans.__('Decryption failed')],
+  ['Encrypt', trans => trans.__('Encryption failed')],
+  ['Seal', trans => trans.__('Could not seal')],
+  ['Unseal', trans => trans.__('Could not unseal')],
+  ['Mismatch', trans => trans.__('Integrity mismatch')],
+  ['Invalid', trans => trans.__('Invalid workbook')],
+  ['Certify', trans => trans.__('Could not certify')],
+  ['Lock', trans => trans.__('Could not lock')],
+  ['Submit', trans => trans.__('Could not submit')],
+  ['Revise', trans => trans.__('Could not revise')],
+  ['Unlock', trans => trans.__('Could not unlock')],
+  ['Save', trans => trans.__('Could not save')],
+  ['Fetch', trans => trans.__('Could not fetch')],
+  ['Plugin', trans => trans.__('Plugin error')]
+]);
+
 /** Translate an error into a localized [title, body] pair. */
 export function interpret(
   error: unknown,
   trans: IRenderMime.TranslationBundle
 ): [string, Error] {
   const body = error instanceof Error ? error : new Error(String(error));
-  switch (body.name) {
-    case 'Decrypt':
-      return [trans.__('Decryption failed'), body];
-    case 'Encrypt':
-      return [trans.__('Encryption failed'), body];
-    case 'Seal':
-      return [trans.__('Could not seal'), body];
-    case 'Unseal':
-      return [trans.__('Could not unseal'), body];
-    case 'Mismatch':
-      return [trans.__('Integrity mismatch'), body];
-    case 'Invalid':
-      return [trans.__('Invalid workbook'), body];
-    case 'Certify':
-      return [trans.__('Could not certify'), body];
-    case 'Lock':
-      return [trans.__('Could not lock'), body];
-    case 'Submit':
-      return [trans.__('Could not submit'), body];
-    case 'Revise':
-      return [trans.__('Could not revise'), body];
-    case 'Unlock':
-      return [trans.__('Could not unlock'), body];
-    case 'Save':
-      return [trans.__('Could not save'), body];
-    case 'Fetch':
-      return [trans.__('Could not fetch'), body];
-    case 'Plugin':
-      return [trans.__('Plugin error'), body];
-    default:
-      return [trans.__('Unexpected error'), body];
-  }
+  const title = titles.get(body.name);
+  return [title ? title(trans) : trans.__('Unexpected error'), body];
 }
 
 /** @returns a string representation of a given error object. */

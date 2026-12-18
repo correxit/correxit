@@ -283,14 +283,14 @@ export namespace Rubric {
         const score = await review(intervention ?? null);
         if (score.status === 'unscored') return { ...score, id, possible };
 
-        const capped = Math.max(0, Math.min(score.points, possible));
-        const status: Score.Status =
-          capped === possible
-            ? 'correct'
-            : capped === 0
-              ? 'incorrect'
-              : 'partial';
-        return { ...score, id, points: capped, possible, status };
+        const points = Math.max(0, Math.min(score.points, possible));
+        return {
+          ...score,
+          id,
+          points,
+          possible,
+          status: status(points, possible)
+        };
       }
       if (!given)
         return { ...Score.INCORRECT, code: 'missing-given', id, possible };
@@ -344,15 +344,13 @@ export namespace Rubric {
           if (result.status === 'correct') earned += reference.points;
         }
         const code = missing ? 'missing-reference' : '';
-        const status: Score.Status =
-          earned === total ? 'correct' : earned === 0 ? 'incorrect' : 'partial';
         return {
           ...Score.CORRECT,
           code,
           id,
           points: earned,
           possible: total,
-          status
+          status: status(earned, total)
         };
       }
       return { ...Score.UNSCORED, code: 'error-is-unknown', id };
@@ -577,9 +575,7 @@ export namespace Rubric {
       outputs: Outputs,
       id?: string
     ): Promise<Assignment.Report> {
-      const {
-        assignment: { report }
-      } = rubric;
+      const { report } = rubric.assignment;
       const valid = (id: string) => has(rubric, id);
       const subset = (id ? [id] : Array.from(outputs.keys())).filter(valid);
       const unexecuted = (id: string) => !subset.includes(id) && valid(id);
@@ -866,19 +862,13 @@ export namespace Rubric {
       if (points < 0 || points > possible)
         throw new RangeError('intervene: points out of range');
 
-      const status: Status =
-        points === possible
-          ? 'correct'
-          : points === 0
-            ? 'incorrect'
-            : 'partial';
       return {
         code: 'intervene',
         comment,
         id,
         points,
         possible,
-        status
+        status: status(points, possible)
       };
     }
 
@@ -1295,9 +1285,7 @@ export namespace Rubric {
 
   /** @returns whether any reviewable cell still needs an intervention. */
   export function pending({ assignment, cells }: Rubric): boolean {
-    const {
-      report: { interventions }
-    } = assignment;
+    const { interventions } = assignment.report;
     return Object.values(cells).some(
       ({ id, is }) => is === 'reviewable' && !Score.get(interventions, id)
     );
@@ -1432,11 +1420,7 @@ export namespace Rubric {
 
   /** @returns an unlocked rubric after decrypting the roster. */
   export async function unlock(rubric: Locked, key: string): Promise<Unlocked> {
-    const {
-      assignment: {
-        roster: [block]
-      }
-    } = rubric;
+    const [block] = rubric.assignment.roster;
     const plaintext = block
       ? await security.decrypt(block, key).catch(() => {
           throw new Error.Unlock('unlock error: could not decrypt roster');
@@ -1490,6 +1474,11 @@ export namespace Rubric {
   }
 }
 
+function status(points: number, possible: number): Rubric.Score.Status {
+  if (points === possible) return 'correct';
+  return points === 0 ? 'incorrect' : 'partial';
+}
+
 const own = <Value>(
   values: Readonly<{ [id: string]: Value }>,
   id: string
@@ -1535,17 +1524,10 @@ const cells = (cells: Readonly<{ [id: string]: Rubric.Cell }>) =>
       .map(id => [id, cell(cells[id])])
   );
 
-const reference = ({
-  cell,
-  points,
-  referent,
-  secret
-}: Rubric.Cell.Reference): Rubric.Cell.Reference => ({
-  cell,
-  points,
-  referent,
-  secret
-});
+const reference = (value: Rubric.Cell.Reference): Rubric.Cell.Reference => {
+  const { cell, points, referent, secret } = value;
+  return { cell, points, referent, secret };
+};
 
 const references = (
   references: Readonly<{ [referent: string]: Rubric.Cell.Reference }>
