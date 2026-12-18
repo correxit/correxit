@@ -27,8 +27,10 @@ type Metadata = {
  * Callers must join multiline sources and ensure `id` is present
  * before passing cells in.
  */
-export type Cellular =
-  Pick<ICell, 'cell_type' | 'metadata'> & { id: string; source: string };
+export type Cellular = Pick<ICell, 'cell_type' | 'metadata'> & {
+  id: string;
+  source: string;
+};
 
 /**
  * Classification output: Correxit cells and their references, plus any
@@ -41,7 +43,7 @@ type Classification = {
   splits: { cell: string; referent: string; source: string }[];
   warnings: string[];
 };
-type Resolution = { safe: boolean; value: string | null; };
+type Resolution = { safe: boolean; value: string | null };
 type Render = (expr: string, value: string) => string;
 type Informative = Kernel.IKernelConnection & {
   info: Promise<{ language_info?: { name?: string | null } } | null>;
@@ -67,9 +69,11 @@ const support = `def ${VERIFY}(label, actual, expected):
 export function detect(cells: Cellular[]): boolean {
   return cells.some(cell => {
     const nbgrader = cell.metadata.nbgrader as Partial<Metadata> | undefined;
-    return nbgrader?.grade === true
-      || nbgrader?.solution === true
-      || nbgrader?.task === true;
+    return (
+      nbgrader?.grade === true ||
+      nbgrader?.solution === true ||
+      nbgrader?.task === true
+    );
   });
 }
 
@@ -88,8 +92,14 @@ export function strip(source: string): string {
   let marking = false;
   for (const line of lines) {
     const trimmed = line.trim();
-    if (BEGIN_MARK.test(trimmed)) { marking = true; continue; }
-    if (END_MARK.test(trimmed)) { marking = false; continue; }
+    if (BEGIN_MARK.test(trimmed)) {
+      marking = true;
+      continue;
+    }
+    if (END_MARK.test(trimmed)) {
+      marking = false;
+      continue;
+    }
     if (marking) continue;
     if (BEGIN_SOLUTION.test(trimmed)) continue;
     if (END_SOLUTION.test(trimmed)) continue;
@@ -154,9 +164,13 @@ export function presplit(cells: Cellular[]): {
   for (const cell of cells) {
     const meta = cell.metadata.nbgrader as Partial<Metadata> | undefined;
     const test =
-      meta?.grade === true && meta?.solution !== true
-      && cell.cell_type === 'code';
-    if (!test) { expanded.push(cell); continue; }
+      meta?.grade === true &&
+      meta?.solution !== true &&
+      cell.cell_type === 'code';
+    if (!test) {
+      expanded.push(cell);
+      continue;
+    }
 
     const split = hidden(cell.source);
     if (!split || !split.visible.trim()) {
@@ -255,7 +269,10 @@ export function classify(cells: Cellular[]): Classification {
       const scaled = recalibrate(tests.map(test => test.points));
       const points = scaled.reduce((sum, value) => sum + value, 0);
       const cell: Cell = {
-        id, is: 'correctable', payload: null, points,
+        id,
+        is: 'correctable',
+        payload: null,
+        points,
         references: tests.map(test => test.id)
       };
       const references: Reference[] = tests.map((test, i) => ({
@@ -271,8 +288,11 @@ export function classify(cells: Cellular[]): Classification {
       result.warnings.push(warn);
 
       const cell: Cell = {
-        id, is: 'reviewable', payload: null,
-        points: 1, references: null
+        id,
+        is: 'reviewable',
+        payload: null,
+        points: 1,
+        references: null
       };
       result.cells.push(cell);
       result.references.push([]);
@@ -283,11 +303,10 @@ export function classify(cells: Cellular[]): Classification {
   let task: { points: number } | null = null;
   for (const cell of cells) {
     const meta = cell.metadata.nbgrader as Partial<Metadata> | undefined;
-    if (!meta || (
-      meta.grade !== true
-      && meta.solution !== true
-      && meta.task !== true
-    )) {
+    if (
+      !meta ||
+      (meta.grade !== true && meta.solution !== true && meta.task !== true)
+    ) {
       // Unmarked cell. If a task is pending, this is it.
       if (task) {
         flush();
@@ -295,8 +314,11 @@ export function classify(cells: Cellular[]): Classification {
         const points = Math.round(task.points);
         task = null;
         result.cells.push({
-          id: cell.id, is: 'reviewable', payload: null,
-          points, references: null
+          id: cell.id,
+          is: 'reviewable',
+          payload: null,
+          points,
+          references: null
         });
         result.references.push([]);
       }
@@ -306,14 +328,16 @@ export function classify(cells: Cellular[]): Classification {
     const is = (() => {
       const answer = meta.solution === true && meta.grade !== true;
       const manual = meta.grade === true && meta.solution === true;
-      const task = meta.task === true || (
-        meta.grade === true
-        && meta.solution !== true
-        && cell.cell_type === 'markdown'
-      );
+      const task =
+        meta.task === true ||
+        (meta.grade === true &&
+          meta.solution !== true &&
+          cell.cell_type === 'markdown');
       const test =
-        meta.grade === true && meta.solution !== true
-        && !task && cell.cell_type === 'code';
+        meta.grade === true &&
+        meta.solution !== true &&
+        !task &&
+        cell.cell_type === 'code';
       return { answer, manual, task, test };
     })();
     const points = Math.max(0, meta.points ?? 1);
@@ -349,8 +373,11 @@ export function classify(cells: Cellular[]): Classification {
     if (is.manual) {
       flush();
       result.cells.push({
-        id: cell.id, is: 'reviewable', payload: null,
-        points: Math.round(points), references: null
+        id: cell.id,
+        is: 'reviewable',
+        payload: null,
+        points: Math.round(points),
+        references: null
       });
       result.references.push([]);
 
@@ -374,9 +401,7 @@ export function autotests(source: string): boolean {
 }
 
 /** Remove the `nbgrader` key from a metadata object. */
-export function clean(
-  metadata: Record<string, any>
-): Record<string, any> {
+export function clean(metadata: Record<string, any>): Record<string, any> {
   const { nbgrader, ...rest } = metadata;
   void nbgrader;
   return rest;
@@ -403,7 +428,8 @@ export function slippage(
   }
   if (!found) return null;
   const rubric = classification.cells.reduce(
-    (sum, cell) => sum + cell.points, 0
+    (sum, cell) => sum + cell.points,
+    0
   );
   return total === rubric ? null : total;
 }
@@ -423,7 +449,9 @@ export function report(
     '',
     trans.__(
       '%1 auto-graded, %2 manually graded, %3 total points.',
-      correctable.length, reviewable.length, points
+      correctable.length,
+      reviewable.length,
+      points
     ),
     trans.__(
       'Keep the original nbgrader notebook until you are satisfied with the conversion.'
@@ -436,7 +464,9 @@ export function report(
   if (original !== null) {
     lines.push(
       trans.__(
-        'Original nbgrader total: %1 points. Converted: %2.', original, points
+        'Original nbgrader total: %1 points. Converted: %2.',
+        original,
+        points
       ),
       trans.__(
         'Correxit scales fractional points to integers and rounds if necessary'
@@ -463,7 +493,7 @@ export type Executor = (code: string) => Promise<string | null>;
 
 type Resolver = (expr: string) => Promise<Resolution>;
 
-type Outcome = { ok: boolean; value: string | null; };
+type Outcome = { ok: boolean; value: string | null };
 
 function placeholder(expr: string, value: string | null): string {
   const note = JSON.stringify(
@@ -489,7 +519,8 @@ function python(expr: string, value: string): string {
 
 /** Parse autotest directives from a cell source. */
 function directives(source: string): { line: number; expressions: string[] }[] {
-  return source.split('\n')
+  return source
+    .split('\n')
     .map((raw, line) => ({ raw, line }))
     .filter(({ raw }) => AUTOTEST.test(raw.trim()))
     .map(({ raw, line }) => {
@@ -546,10 +577,7 @@ async function language(
   return guess(spec?.language || kernel.name);
 }
 
-function resolver(
-  kernel: Kernel.IKernelConnection,
-  render: Render
-): Resolver {
+function resolver(kernel: Kernel.IKernelConnection, render: Render): Resolver {
   return async expr => {
     const observed = await request(kernel, `${VALUE} = (${expr})\n${VALUE}`);
     if (!observed.ok || observed.value === null)
@@ -584,10 +612,12 @@ export async function spread(
   );
   const expanded: { id: string; source: string }[] = [];
   const warnings: string[] = [];
-  const inspect = resolve || (async (expr: string) => {
-    const value = await execute(expr);
-    return { safe: value !== null, value };
-  });
+  const inspect =
+    resolve ||
+    (async (expr: string) => {
+      const value = await execute(expr);
+      return { safe: value !== null, value };
+    });
   const rewrite = async (
     id: string,
     source: string
@@ -627,9 +657,10 @@ export async function spread(
           }
           output.push(render(expr, value));
         } else {
-          warnings.push(value === null
-            ? `Expansion failed for "${expr}" in cell "${id}"`
-            : `Could not safely convert AUTOTEST "${expr}" in cell "${id}"`
+          warnings.push(
+            value === null
+              ? `Expansion failed for "${expr}" in cell "${id}"`
+              : `Could not safely convert AUTOTEST "${expr}" in cell "${id}"`
           );
           output.push(placeholder(expr, value));
         }
@@ -647,8 +678,7 @@ export async function spread(
 
     const source = stripped.get(cell.id) ?? cell.source;
     const result = await rewrite(cell.id, source);
-    if (result !== null)
-      expanded.push({ id: cell.id, source: result });
+    if (result !== null) expanded.push({ id: cell.id, source: result });
   }
 
   const overwritten = new Set(expanded.map(({ id }) => id));
@@ -690,11 +720,13 @@ export async function expand(
   const [kernel, release] = leased;
   try {
     const fallback = workbook.context.model.defaultKernelName || null;
-    const name = await language(kernel) ?? guess(fallback);
+    const name = (await language(kernel)) ?? guess(fallback);
     const execute = executor(kernel);
     if (name !== 'python') {
-      const resolve: Resolver =
-        async expr => ({ safe: false, value: await execute(expr) });
+      const resolve: Resolver = async expr => ({
+        safe: false,
+        value: await execute(expr)
+      });
       const warnings = [
         ...classification.warnings,
         `Only AUTOTEST and HASHED AUTOTEST expansion requires a Python kernel; found "${
@@ -702,7 +734,10 @@ export async function expand(
         }". The rest of conversion continued unchanged`
       ];
       return await spread(
-        cells, { ...classification, warnings }, execute, resolve
+        cells,
+        { ...classification, warnings },
+        execute,
+        resolve
       );
     }
     return await spread(
@@ -749,11 +784,10 @@ export async function convert(
   const referents = new Set(
     classification.references.flat().map(ref => ref.referent)
   );
-  const pending = cells.some(cell =>
-    referents.has(cell.id) && autotests(cell.source)
+  const pending = cells.some(
+    cell => referents.has(cell.id) && autotests(cell.source)
   );
-  if (pending)
-    classification = await expand(workbook, cells, classification);
+  if (pending) classification = await expand(workbook, cells, classification);
 
   for (const warning of classification.warnings)
     console.warn('nbgrader convert:', warning);
@@ -783,13 +817,16 @@ export async function convert(
     }
     for (const cell of classification.cells) {
       if (!cell.references) continue;
-      (cell as { references: string[] }).references =
-        cell.references.map(id => id === split.referent ? actual : id);
+      (cell as { references: string[] }).references = cell.references.map(id =>
+        id === split.referent ? actual : id
+      );
     }
   }
   for (let i = 0; i < classification.cells.length; i++) {
     await Workbook.add(
-      workbook, classification.cells[i], classification.references[i]
+      workbook,
+      classification.cells[i],
+      classification.references[i]
     );
   }
   notebook.transact(() => {

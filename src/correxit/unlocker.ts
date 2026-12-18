@@ -80,7 +80,8 @@ export namespace Unlocker {
     };
 
     const handle = Workbook.Credentials.normalize({
-      ...credentials, path: workbook.context.path
+      ...credentials,
+      path: workbook.context.path
     });
     const supplied = handle?.key
       ? { key: handle.key, passphrase: null }

@@ -18,9 +18,7 @@ export function cell(
     blocked: Iterable<string>;
     empty: string;
     id: string | null;
-    message: (
-      cell: { id: string; index: number; valid: boolean }
-    ) => string;
+    message: (cell: { id: string; index: number; valid: boolean }) => string;
     prompt: string;
     title: string;
   }
@@ -28,18 +26,17 @@ export function cell(
   const notebook = workbook.content;
   const cells = [...notebook.widgets];
   const blocked = new Set(options.blocked);
-  const usable = (
-    cell: Cell<ICellModel> | null
-  ): cell is Cell<ICellModel> => {
+  const usable = (cell: Cell<ICellModel> | null): cell is Cell<ICellModel> => {
     return !!cell && cell.model.type === 'code' && !blocked.has(cell.model.id);
   };
   const selectable = cells.filter(usable);
   const first = selectable[0] || null;
   const last = selectable.at(-1) || null;
   const delegate = new PromiseDelegate<ICellModel | null>();
-  const restore = document.activeElement instanceof HTMLElement
-    ? document.activeElement
-    : null;
+  const restore =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
   const overlay = document.createElement('div');
   const panel = document.createElement('div');
   const heading = document.createElement('h2');
@@ -109,7 +106,8 @@ export function cell(
         clientY <= rect.y + rect.height &&
         clientX >= rect.x &&
         clientX <= rect.x + rect.width
-      ) return cell;
+      )
+        return cell;
     }
     return null;
   };
@@ -180,15 +178,16 @@ export function cell(
       return;
     }
 
-    const cell = key === 'ArrowDown'
-      ? move(1)
-      : key === 'ArrowUp'
-        ? move(-1)
-        : key === 'Home'
-          ? first
-          : key === 'End'
-            ? last
-            : null;
+    const cell =
+      key === 'ArrowDown'
+        ? move(1)
+        : key === 'ArrowUp'
+          ? move(-1)
+          : key === 'Home'
+            ? first
+            : key === 'End'
+              ? last
+              : null;
     if (!cell) return;
 
     event.preventDefault();
@@ -234,10 +233,12 @@ export async function confirm(options: { title: string; body: string }) {
 export async function submission(
   trans: IRenderMime.TranslationBundle
 ): Promise<boolean | null> {
-  const { button: { accept, actions } } = await showDialog({
+  const {
+    button: { accept, actions }
+  } = await showDialog({
     title: trans.__('Submit assignment'),
     body: trans.__(
-`Would you like to set a passphrase to revise your submission later?
+      `Would you like to set a passphrase to revise your submission later?
 Or do you just want to seal and submit? This document will be locked.`
     ),
     buttons: [
@@ -259,5 +260,5 @@ Or do you just want to seal and submit? This document will be locked.`
 /** @returns text input from the user. */
 export const text = async (options: InputDialog.ITextOptions) => {
   const { button, value } = await InputDialog.getText(options);
-  return button.accept && value || '';
+  return (button.accept && value) || '';
 };

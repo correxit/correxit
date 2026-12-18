@@ -47,7 +47,7 @@ export namespace Workbook {
       rubric: Rubric;
     };
 
-    export type Fail = { ok: false; error: string; rubric: Rubric | null; };
+    export type Fail = { ok: false; error: string; rubric: Rubric | null };
   }
 
   /** An authenticated grading result; manual review may still be pending. */
@@ -58,19 +58,19 @@ export namespace Workbook {
   };
 
   /** A verified grade paired with the locked revision that certified it. */
-  export type Certified = Graded & { rubric: Rubric.Locked; revision: number; };
+  export type Certified = Graded & { rubric: Rubric.Locked; revision: number };
 
-  export type Credentials = |
-    { path: string; unlock: null; key: null; passphrase: null; } |
-    ({ path: string; unlock: null; } & security.Secret) |
-    { path: string; unlock: boolean; key: null; passphrase: null; };
+  export type Credentials =
+    | { path: string; unlock: null; key: null; passphrase: null }
+    | ({ path: string; unlock: null } & security.Secret)
+    | { path: string; unlock: boolean; key: null; passphrase: null };
 
   export namespace Credentials {
     export function normalize(
       credentials: Partial<Credentials> | null
     ): Credentials | null {
       const { key, passphrase, path, unlock } = credentials || {};
-      if (key && unlock || !path) return null;
+      if ((key && unlock) || !path) return null;
       return {
         path,
         key: key || null,
@@ -90,7 +90,7 @@ export namespace Workbook {
   export namespace Grade {
     /** Provenance exists only in memory, never in student-supplied metadata. */
     export type Verified = Grade & { verified: true };
-    export type Verbose = Grade & { outputs: Rubric.Outputs; };
+    export type Verbose = Grade & { outputs: Rubric.Outputs };
   }
 
   /** A workbook with a live notebook widget. */
@@ -142,11 +142,14 @@ export namespace Workbook {
 
   // Locked rubrics also have a shared metadata copy, which a reload can replace.
   const current = (workbook: Workbook, rubric: Rubric, expected?: number) =>
-    !workbook.context.isDisposed && get(workbook) === rubric &&
+    !workbook.context.isDisposed &&
+    get(workbook) === rubric &&
     (expected === undefined || revision(workbook) === expected) &&
-    (!rubric.locked || JSONExt.deepEqual(
-      workbook.context.model.sharedModel.getMetadata('correxit') ?? null, rubric
-    ));
+    (!rubric.locked ||
+      JSONExt.deepEqual(
+        workbook.context.model.sharedModel.getMetadata('correxit') ?? null,
+        rubric
+      ));
 
   /** Record a certified grade; a declined collection leaves its receipt intact. */
   export async function record(
@@ -173,7 +176,8 @@ export namespace Workbook {
         status: grade.score.status
       }
     });
-    if (receipt === null || !current(workbook, rubric, certified.revision)) return false;
+    if (receipt === null || !current(workbook, rubric, certified.revision))
+      return false;
     return current(workbook, await collect(workbook, receipt));
   }
 
@@ -197,11 +201,15 @@ export namespace Workbook {
       const source = security.encrypted(cell.getSource())
         ? await security.decrypt(cell.getSource(), key)
         : cell.getSource();
-      const jupyter = { ...(cell.getMetadata('jupyter') as any || {}) };
+      const jupyter = { ...((cell.getMetadata('jupyter') as any) || {}) };
       delete jupyter['source_hidden'];
 
       const snapshot = cell.toJSON();
-      const metadata = { ...snapshot.metadata as any, jupyter, trusted: true };
+      const metadata = {
+        ...(snapshot.metadata as any),
+        jupyter,
+        trusted: true
+      };
       delete metadata['editable'];
 
       const replacement = { ...snapshot, cell_type: 'code', metadata, source };
@@ -225,7 +233,7 @@ export namespace Workbook {
       const cell = notebook.cells[index];
       const source = await security.encrypt(cell.getSource(), key);
       const jupyter = {
-        ...(cell.getMetadata('jupyter') as any || {}),
+        ...((cell.getMetadata('jupyter') as any) || {}),
         source_hidden: true
       };
       const snapshot = cell.toJSON();
@@ -253,7 +261,7 @@ export namespace Workbook {
       const payload = JSON.stringify({ assignee, id, source, type });
       const ciphertext = await security.seal(payload, recipients);
       const jupyter = {
-        ...(cell.getMetadata('jupyter') as any || {}),
+        ...((cell.getMetadata('jupyter') as any) || {}),
         source_hidden: true
       };
       const snapshot = cell.toJSON();
@@ -261,7 +269,10 @@ export namespace Workbook {
       delete metadata['trusted'];
 
       const replacement = {
-        ...snapshot, cell_type: 'raw', metadata, source: ciphertext
+        ...snapshot,
+        cell_type: 'raw',
+        metadata,
+        source: ciphertext
       };
       return { index, replacement };
     }
@@ -288,18 +299,20 @@ export namespace Workbook {
       if (payload.id !== id)
         throw new Error.Mismatch('cell id mismatch: sealed cell was moved');
 
-      const jupyter = { ...(cell.getMetadata('jupyter') as any || {}) };
+      const jupyter = { ...((cell.getMetadata('jupyter') as any) || {}) };
       delete jupyter['source_hidden'];
       const snapshot = cell.toJSON();
-      const metadata = { ...snapshot.metadata as any, jupyter };
+      const metadata = { ...(snapshot.metadata as any), jupyter };
       delete metadata['editable'];
 
       const replacement = {
-        ...snapshot, cell_type: payload.type, metadata, source: payload.source
+        ...snapshot,
+        cell_type: payload.type,
+        metadata,
+        source: payload.source
       };
       return { index, replacement };
     }
-
   }
 
   const quiet = true;
@@ -316,7 +329,6 @@ export namespace Workbook {
     const notebook = workbook.context.model.sharedModel;
     for (const cell of notebook.cells)
       cell.transact(() => cell.setMetadata('editable', false));
-
   };
   const [get, set, generation] = (pool => {
     // Cloned views share both the latest rubric and persistence ownership.
@@ -326,15 +338,24 @@ export namespace Workbook {
       pool.get(workbook.context.model.sharedModel)?.generation ?? 0;
     const set = (workbook: Workbook, rubric: Rubric | null) => {
       // A lock boundary invalidates signing saves, even after unlocking again.
-      const next = generation(workbook) +
+      const next =
+        generation(workbook) +
         (get(workbook)?.locked !== rubric?.locked ? 1 : 0);
-      pool.set(workbook.context.model.sharedModel, { rubric, generation: next });
+      pool.set(workbook.context.model.sharedModel, {
+        rubric,
+        generation: next
+      });
     };
     return [get, set, generation] as const;
-  })(new WeakMap<INotebookModel['sharedModel'], {
-    rubric: Rubric | null;
-    generation: number;
-  }>());
+  })(
+    new WeakMap<
+      INotebookModel['sharedModel'],
+      {
+        rubric: Rubric | null;
+        generation: number;
+      }
+    >()
+  );
   const writes = new WeakMap<INotebookModel['sharedModel'], Promise<void>>();
   const failed = new WeakSet<Promise<void>>();
   const settled = async (
@@ -343,8 +364,9 @@ export namespace Workbook {
   ): Promise<void> => {
     const notebook = workbook.context.model.sharedModel;
     while (pending) {
-      try { await pending; }
-      catch (error) {
+      try {
+        await pending;
+      } catch (error) {
         if (pending === writes.get(notebook)) throw error;
       }
       const latest = writes.get(notebook);
@@ -367,9 +389,9 @@ export namespace Workbook {
       resources = assignment.resources,
       submission = assignment.submission,
       submitted = assignment.submitted,
-      roster = assignment.roster,
+      roster = assignment.roster
     }: Partial<Rubric.Assignment>
-  ): boolean => (
+  ): boolean =>
     assignee !== assignment.assignee ||
     expiration !== assignment.expiration ||
     id !== assignment.id ||
@@ -385,8 +407,7 @@ export namespace Workbook {
     (roster !== assignment.roster &&
       (roster.length !== assignment.roster.length ||
         roster.some((record, i) => record !== assignment.roster[i]))) ||
-    false
-  );
+    false;
   const transact = (workbook: Workbook, prepared: Cell.Prepared[]): void => {
     if (!prepared.length) return;
     const notebook = workbook.context.model.sharedModel;
@@ -418,16 +439,20 @@ export namespace Workbook {
     const present = ids.filter(id => indices.has(id));
     const missing = ids.filter(id => !indices.has(id));
     if (missing.length) {
-      if (!partial)
-        throw new Failure(`${action} seal error: missing cells`);
+      if (!partial) throw new Failure(`${action} seal error: missing cells`);
       console.warn(`${action}: skipping seal verify, missing cells`, missing);
       return present;
     }
 
     const ciphertexts = present.map(id => {
       const cell = indices.get(id)!;
-      const source = Array.isArray(cell.source) ? cell.source.join('') : cell.source;
-      if (action === 'submit' && (cell.cell_type !== 'raw' || !security.encrypted(source)))
+      const source = Array.isArray(cell.source)
+        ? cell.source.join('')
+        : cell.source;
+      if (
+        action === 'submit' &&
+        (cell.cell_type !== 'raw' || !security.encrypted(source))
+      )
         throw new Error.Submit('submit seal error: unsealed cell');
       return source;
     });
@@ -436,24 +461,26 @@ export namespace Workbook {
       throw new Error.Mismatch('seal mismatch: ciphertexts tampered');
     return present;
   };
-  type Keys = { private: Record<string, unknown> | null; };
+  type Keys = { private: Record<string, unknown> | null };
   type Payload = {
     assignee?: unknown;
     id?: unknown;
     source?: unknown;
     type?: unknown;
   };
-  type Recovered = Cell.Prepared & { payload: Payload | null; };
+  type Recovered = Cell.Prepared & { payload: Payload | null };
   const forensic = (metadata: unknown) => {
     const root = isRecord(metadata) ? metadata : null;
-    const assignment = root && isRecord(root.assignment) ? root.assignment : null;
-    const keys: Keys | null = assignment && isRecord(assignment.keys)
-      ? {
-          private: isRecord(assignment.keys.private)
-            ? assignment.keys.private
-            : null
-        }
-      : null;
+    const assignment =
+      root && isRecord(root.assignment) ? root.assignment : null;
+    const keys: Keys | null =
+      assignment && isRecord(assignment.keys)
+        ? {
+            private: isRecord(assignment.keys.private)
+              ? assignment.keys.private
+              : null
+          }
+        : null;
     return {
       assignment,
       assignee: text(assignment?.assignee),
@@ -474,18 +501,21 @@ export namespace Workbook {
       const decrypted = await security.decrypt(armored, key);
       if (decrypted !== armored)
         recipients.push(await security.parse(decrypted));
-    } catch { /* wrong key or corrupt */ }
+    } catch {
+      /* wrong key or corrupt */
+    }
   };
   const reveal = async (
     source: string,
     key: string,
     recipients: security.PrivateKey[]
-  ): Promise<{ payload: Payload | null; recovered: string | null; }> => {
+  ): Promise<{ payload: Payload | null; recovered: string | null }> => {
     try {
       const decrypted = await security.decrypt(source, key);
-      if (decrypted !== source)
-        return { payload: null, recovered: decrypted };
-    } catch { /* wrong key */ }
+      if (decrypted !== source) return { payload: null, recovered: decrypted };
+    } catch {
+      /* wrong key */
+    }
     for (const recipient of recipients) {
       try {
         const json = await security.unseal(source, recipient);
@@ -494,7 +524,9 @@ export namespace Workbook {
           payload: isRecord(decoded) ? decoded : null,
           recovered: null
         };
-      } catch { /* wrong key or not sealed to this recipient */ }
+      } catch {
+        /* wrong key or not sealed to this recipient */
+      }
     }
     return { payload: null, recovered: null };
   };
@@ -582,7 +614,7 @@ export namespace Workbook {
       notebook.cells.map(cell => [cell.id, cell.cell_type])
     );
     const orphaned: string[] = [];
-    const dangling: { cell: Rubric.Cell; reason: string; }[] = [];
+    const dangling: { cell: Rubric.Cell; reason: string }[] = [];
     const executable = (id: string) =>
       types.get(id) === 'code' || types.get(id) === 'raw';
     for (const [id, cell] of Object.entries(rubric.cells)) {
@@ -595,8 +627,9 @@ export namespace Workbook {
         continue;
       }
 
-      const references = Object.values(rubric.references)
-        .filter(reference => reference.cell === id);
+      const references = Object.values(rubric.references).filter(
+        reference => reference.cell === id
+      );
       orphaned.push(
         ...references
           .filter(reference => !executable(reference.referent))
@@ -658,7 +691,10 @@ export namespace Workbook {
     const rubric = open(workbook, quiet);
     if (!rubric || rubric.locked) throw new Error.Certify('certify error');
     const started = revision(workbook);
-    await Assignment.authenticate(workbook.context.model.sharedModel.toJSON(), rubric);
+    await Assignment.authenticate(
+      workbook.context.model.sharedModel.toJSON(),
+      rubric
+    );
     if (!current(workbook, rubric, started))
       throw new Error.Certify('certify error: workbook changed');
 
@@ -678,7 +714,9 @@ export namespace Workbook {
       const cells = Object.values(rubric.cells);
       const ungraded = cells.some(cell => {
         const score = Rubric.Score.get(report.scores, cell.id);
-        return cell.is !== 'reviewable' && (!score || score.status === 'unscored');
+        return (
+          cell.is !== 'reviewable' && (!score || score.status === 'unscored')
+        );
       });
       const resolved = !ungraded && score.status !== 'unscored';
       const { path } = workbook.context;
@@ -699,7 +737,13 @@ export namespace Workbook {
     if (!current(workbook, locked))
       throw new Error.Certify('certify error: workbook changed');
     certificate.render(workbook, grade, trans);
-    return { grade, identifier, rubric: locked, revision: revision(workbook), workbook };
+    return {
+      grade,
+      identifier,
+      rubric: locked,
+      revision: revision(workbook),
+      workbook
+    };
   }
 
   /**
@@ -788,9 +832,14 @@ export namespace Workbook {
     const expand = (grade: Grade, outputs: Rubric.Outputs) =>
       verbose ? { ...grade, outputs } : grade;
     if (!opened) {
-      const score: Rubric.Score =
-        { ...Rubric.Score.UNSCORED, code: 'missing-rubric' };
-      return expand({ path, resolved: false, score, spec: null, verified: false }, empty);
+      const score: Rubric.Score = {
+        ...Rubric.Score.UNSCORED,
+        code: 'missing-rubric'
+      };
+      return expand(
+        { path, resolved: false, score, spec: null, verified: false },
+        empty
+      );
     }
 
     // Re-audit to get the repaired rubric: headed workbooks remove
@@ -798,12 +847,19 @@ export namespace Workbook {
     const audited = audit(workbook, opened);
     if (!audited.ok) {
       const score = { ...Rubric.Score.UNSCORED, comment: audited.error };
-      return expand({ path, resolved: false, score, spec: null, verified: false }, empty);
+      return expand(
+        { path, resolved: false, score, spec: null, verified: false },
+        empty
+      );
     }
 
     const rubric = audited.rubric;
-    if (!rubric.locked)
-      await Assignment.authenticate(workbook.context.model.sharedModel.toJSON(), rubric);
+    if (!rubric.locked) {
+      await Assignment.authenticate(
+        workbook.context.model.sharedModel.toJSON(),
+        rubric
+      );
+    }
     const verified = !rubric.locked && !!rubric.assignment.assignee;
     const reviewable = ({ is }: Rubric.Cell) => is === 'reviewable';
     const cells = Object.values(rubric.cells);
@@ -815,27 +871,36 @@ export namespace Workbook {
       ? { spec: null, outputs: new Map() as Rubric.Outputs }
       : await execute(workbook, rubric, id);
     if (!result) {
-      const score: Rubric.Score =
-        { ...Rubric.Score.UNSCORED, code: 'error-execute' };
-      return expand({ path, resolved: false, score, spec: null, verified: false }, empty);
+      const score: Rubric.Score = {
+        ...Rubric.Score.UNSCORED,
+        code: 'error-execute'
+      };
+      return expand(
+        { path, resolved: false, score, spec: null, verified: false },
+        empty
+      );
     }
 
     const { score, summary } = Rubric.Assignment;
     const { outputs, spec } = result;
-    const report = { ...await score(rubric, outputs, id), kernel: spec };
+    const report = { ...(await score(rubric, outputs, id)), kernel: spec };
     const scored = Object.entries(report.scores);
     scored.forEach(([id, score]) => state.cache(workbook, id, score));
 
     const final = id
-      ? Rubric.Score.get(report.scores, id) ?? { ...Rubric.Score.UNSCORED, id }
+      ? (Rubric.Score.get(report.scores, id) ?? {
+          ...Rubric.Score.UNSCORED,
+          id
+        })
       : summary(report, rubric.assignment);
     const missing = ({ id, is, references }: Rubric.Cell) => {
       if (is === 'reviewable') return false;
-      return !outputs.has(id) ||
-        ((is === 'comparable' || is === 'correctable')
-          && references
+      return (
+        !outputs.has(id) ||
+        ((is === 'comparable' || is === 'correctable') && references
           ? references.some(referent => !outputs.has(referent))
-          : false);
+          : false)
+      );
     };
     const unresolved = (cell: Rubric.Cell) => {
       const { status } = Rubric.Score.get(report.scores, cell.id) || {};
@@ -849,7 +914,7 @@ export namespace Workbook {
     return expand({ path, resolved, score: final, spec, verified }, outputs);
   }
 
-   /**
+  /**
    * Adds a comment to a cell in the assignment score report.
    *
    * @param workbook - the workbook to modify the report for.
@@ -866,7 +931,10 @@ export namespace Workbook {
     if (!rubric || rubric.locked) return null;
 
     const { report: kept } = rubric.assignment;
-    const score = Rubric.Score.get(kept.scores, id) ?? { ...Rubric.Score.UNSCORED, id };
+    const score = Rubric.Score.get(kept.scores, id) ?? {
+      ...Rubric.Score.UNSCORED,
+      id
+    };
     const scores = { ...kept.scores, [id]: { ...score, comment } };
     const signed = await Rubric.sign(rubric, { ...kept, scores });
     return update(workbook, signed);
@@ -879,20 +947,22 @@ export namespace Workbook {
     sealed: Cell.Prepared[] = []
   ) {
     const audited = Workbook.audit(workbook, rubric);
-    if (!audited.ok)
-      throw new Error.Decrypt(`decrypt error: ${audited.error}`);
+    if (!audited.ok) throw new Error.Decrypt(`decrypt error: ${audited.error}`);
 
     const { key, references } = audited.rubric as Rubric.Unlocked;
     const secrets = Object.values(references).filter(({ secret }) => secret);
-    const prepared = [...sealed, ...await Promise.all(
-      secrets.map(({ referent }) => Cell.decrypt(workbook, referent, key))
-    )];
+    const prepared = [
+      ...sealed,
+      ...(await Promise.all(
+        secrets.map(({ referent }) => Cell.decrypt(workbook, referent, key))
+      ))
+    ];
     const notebook = workbook.context.model.sharedModel.toJSON();
     const replacements = new Map(
       prepared.map(({ index, replacement }) => [index, replacement])
     );
-    const cells = notebook.cells.map((cell, index) =>
-      replacements.get(index) ?? cell
+    const cells = notebook.cells.map(
+      (cell, index) => replacements.get(index) ?? cell
     );
     await Assignment.authenticate({ ...notebook, cells }, rubric);
     transact(workbook, prepared);
@@ -945,7 +1015,9 @@ export namespace Workbook {
     outputs: Rubric.Outputs;
   } | null> {
     const { execute } = Rubric.Cell;
-    const { model: { cells } } = workbook.context;
+    const {
+      model: { cells }
+    } = workbook.context;
     const position = (target: string) =>
       1 + findIndex(cells, ({ id }) => id === target);
     const scan = (cell: Rubric.Cell) =>
@@ -961,7 +1033,7 @@ export namespace Workbook {
 
     const [kernel, release] = leased;
     try {
-      const spec = await kernel.spec || null;
+      const spec = (await kernel.spec) || null;
       for (const index of range(cell ? scan(cell) : cells.length)) {
         const cell = cells.get(index);
         if (!cell || cell.type !== 'code') continue;
@@ -1171,7 +1243,10 @@ export namespace Workbook {
       const cell_type = text(payload?.type) || 'code';
       const unsealed = text(payload?.source) || recovered!;
       const replacement = {
-        ...snapshot, cell_type, metadata, source: unsealed
+        ...snapshot,
+        cell_type,
+        metadata,
+        source: unsealed
       };
       prepared.push({ index, payload, replacement });
     }
@@ -1236,7 +1311,10 @@ export namespace Workbook {
 
     const { assignee } = rubric.assignment;
     const ids = await verify(
-      workbook.context.model.sharedModel.toJSON(), rubric, 'revise', headed(workbook)
+      workbook.context.model.sharedModel.toJSON(),
+      rubric,
+      'revise',
+      headed(workbook)
     );
     const prepared = await Promise.all(
       ids.map(id => Cell.unseal(workbook, id, assignee, key))
@@ -1280,9 +1358,8 @@ export namespace Workbook {
     );
     transact(workbook, prepared);
 
-    const ciphertexts = prepared.map(
-      ({ replacement: { source } }) =>
-        Array.isArray(source) ? source.join('') : source
+    const ciphertexts = prepared.map(({ replacement: { source } }) =>
+      Array.isArray(source) ? source.join('') : source
     );
     return digest(ciphertexts);
   }
@@ -1313,7 +1390,8 @@ export namespace Workbook {
     sealed: Rubric.Locked,
     submitter: Submitter
   ): Promise<boolean> {
-    if (!current(workbook, sealed) || sealed.assignment.submitted !== null) return false;
+    if (!current(workbook, sealed) || sealed.assignment.submitted !== null)
+      return false;
     const started = revision(workbook);
     const payload = await submission(workbook);
     if (!current(workbook, sealed, started)) return false;
@@ -1323,9 +1401,13 @@ export namespace Workbook {
   }
 
   /** Snapshot and verify the sealed notebook before handing it to a submitter. */
-  export async function submission(workbook: Workbook): Promise<Submitter.Payload> {
+  export async function submission(
+    workbook: Workbook
+  ): Promise<Submitter.Payload> {
     const notebook = workbook.context.model.sharedModel.toJSON();
-    const rubric = Rubric.normalize(notebook.metadata.correxit as Partial<Rubric.Locked>);
+    const rubric = Rubric.normalize(
+      notebook.metadata.correxit as Partial<Rubric.Locked>
+    );
     const identifier = Workbook.identifier(workbook, rubric);
     const { name, submission } = rubric.assignment;
     if (!Identifier.assigned(identifier) || typeof submission !== 'number')
@@ -1341,8 +1423,7 @@ export namespace Workbook {
     referent: string
   ): Promise<Rubric.Unlocked> {
     const rubric = open(workbook, quiet);
-    if (!rubric || rubric.locked)
-      throw new Error.Invalid('toggle error');
+    if (!rubric || rubric.locked) throw new Error.Invalid('toggle error');
     return update(workbook, Rubric.toggle(rubric, referent));
   }
 
@@ -1354,7 +1435,10 @@ export namespace Workbook {
     const rubric = open(workbook, quiet);
     if (!rubric) throw new Error.Unlock('unlock error');
     if (!rubric.locked) {
-      await Assignment.authenticate(workbook.context.model.sharedModel.toJSON(), rubric);
+      await Assignment.authenticate(
+        workbook.context.model.sharedModel.toJSON(),
+        rubric
+      );
       return rubric;
     }
 
@@ -1363,11 +1447,15 @@ export namespace Workbook {
     let prepared: Cell.Prepared[] = [];
     if (assignment.seal) {
       const armored = await security.decrypt(
-        assignment.keys.private.author, key
+        assignment.keys.private.author,
+        key
       );
       const author = await security.parse(armored);
       const present = await verify(
-        workbook.context.model.sharedModel.toJSON(), rubric, 'unlock', headed(workbook)
+        workbook.context.model.sharedModel.toJSON(),
+        rubric,
+        'unlock',
+        headed(workbook)
       );
 
       // Unseal each rubric cell present in the notebook.

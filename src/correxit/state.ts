@@ -28,7 +28,12 @@ export const refreshed: ISignal<object, void> = signal;
 export function retain(workbook: Workbook.Headless) {
   const id = UUID.uuid4();
   contexts.set(id, workbook);
-  return { id, dispose: () => { contexts.delete(id); } };
+  return {
+    id,
+    dispose: () => {
+      contexts.delete(id);
+    }
+  };
 }
 
 /** Resolve an explicit context without falling back to its path or focus. */

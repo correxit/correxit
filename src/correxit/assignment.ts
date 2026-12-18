@@ -88,25 +88,11 @@ export namespace Assignment {
 
   /** Issue a prepared serialized workbook to one assignee. */
   export async function issue(options: Issue): Promise<Issued> {
-    const {
-      assignee,
-      author,
-      distribution,
-      file,
-      key,
-      notebook,
-      roster
-    } = options;
+    const { assignee, author, distribution, file, key, notebook, roster } =
+      options;
     const metadata = writable(notebook);
-    const {
-      expiration,
-      id,
-      keys,
-      name,
-      overdue,
-      penalty,
-      resources
-    } = metadata.assignment;
+    const { expiration, id, keys, name, overdue, penalty, resources } =
+      metadata.assignment;
     const report = Rubric.Assignment.Report.empty();
     const fresh = lifecycle(expiration, distribution);
     const unsigned = {
@@ -127,7 +113,11 @@ export namespace Assignment {
       mac: '',
       seal: null
     };
-    const contents = await content(notebook, { ...metadata, key, locked: false });
+    const contents = await content(notebook, {
+      ...metadata,
+      key,
+      locked: false
+    });
     const format = { cxtformat: Rubric.CXTFORMAT, contents };
     const digest = await Rubric.Assignment.issue({
       assignment: blank,
@@ -201,8 +191,10 @@ export namespace Assignment {
       throw new Error.Mismatch('assignment contents are unauthenticated');
     const ids = new Set(rubric.contents.map(({ id }) => id));
     const current = await content(notebook, rubric, ids);
-    if (JSON.stringify(current.map(Rubric.Content.terms)) !==
-      JSON.stringify(rubric.contents.map(Rubric.Content.terms)))
+    if (
+      JSON.stringify(current.map(Rubric.Content.terms)) !==
+      JSON.stringify(rubric.contents.map(Rubric.Content.terms))
+    )
       throw new Error.Mismatch('assignment contents mismatch');
   }
 
@@ -231,36 +223,42 @@ async function content(
   const cells = subset
     ? notebook.cells.filter(cell => subset.has(String(cell.id)))
     : notebook.cells;
-  return Promise.all(cells.map(async cell => {
-    const id = String(cell.id);
-    const reference = Rubric.Reference.get(rubric, id);
-    const encrypted = reference?.secret && security.encrypted(text(cell));
-    const source = encrypted
-      ? await security.decrypt(text(cell), rubric.key)
-      : text(cell);
-    const type = encrypted ? 'code' : cell.cell_type;
-    const digest = Rubric.has(rubric, id) ? null : await security.hmac(
-      JSON.stringify([rubric.id, id, type, source]), rubric.key
-    );
-    return { id, type, digest };
-  }));
+  return Promise.all(
+    cells.map(async cell => {
+      const id = String(cell.id);
+      const reference = Rubric.Reference.get(rubric, id);
+      const encrypted = reference?.secret && security.encrypted(text(cell));
+      const source = encrypted
+        ? await security.decrypt(text(cell), rubric.key)
+        : text(cell);
+      const type = encrypted ? 'code' : cell.cell_type;
+      const digest = Rubric.has(rubric, id)
+        ? null
+        : await security.hmac(
+            JSON.stringify([rubric.id, id, type, source]),
+            rubric.key
+          );
+      return { id, type, digest };
+    })
+  );
 }
 
 function audit(notebook: INotebookContent, rubric: Rubric.Unlocked): void {
   const types = new Map(
     notebook.cells.map(cell => [String(cell.id ?? ''), cell.cell_type])
   );
-  const executable = (id: string) => types.get(id) === 'code' || types.get(id) === 'raw';
+  const executable = (id: string) =>
+    types.get(id) === 'code' || types.get(id) === 'raw';
   const missing = Object.values(rubric.cells).filter(cell => {
     if (cell.is === 'reviewable') return !types.has(cell.id);
     if (cell.is === 'answerable' && !cell.payload.length) return true;
     return !executable(cell.id);
   });
-  if (missing.length)
-    throw new Error.Invalid('assign error: missing cells');
+  if (missing.length) throw new Error.Invalid('assign error: missing cells');
 
-  const dangling = Object.values(rubric.references)
-    .filter(reference => !executable(reference.referent));
+  const dangling = Object.values(rubric.references).filter(
+    reference => !executable(reference.referent)
+  );
   if (dangling.length)
     throw new Error.Invalid('assign error: missing references');
 }

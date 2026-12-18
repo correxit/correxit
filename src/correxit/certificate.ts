@@ -22,9 +22,10 @@ const locked = (workbook: Workbook): Rubric.Locked | null => {
   if (workbook.context.isDisposed) return null;
   const rubric = Workbook.open(workbook, true);
   const notebook = workbook.context.model.sharedModel;
-  return rubric?.locked && JSONExt.deepEqual(
-    notebook.getMetadata('correxit') ?? null, rubric
-  ) ? rubric : null;
+  return rubric?.locked &&
+    JSONExt.deepEqual(notebook.getMetadata('correxit') ?? null, rubric)
+    ? rubric
+    : null;
 };
 
 /** Rebuild feedback from a current, authenticated grade. */
@@ -46,11 +47,16 @@ export async function record(
   trans: TranslationBundle
 ): Promise<boolean> {
   const { grade, rubric, workbook } = certified;
-  if (!await Workbook.record(certified, collector)) return false;
+  if (!(await Workbook.record(certified, collector))) return false;
   const current = locked(workbook);
-  if (!current || current.id !== rubric.id || current.assignment.collected === null ||
+  if (
+    !current ||
+    current.id !== rubric.id ||
+    current.assignment.collected === null ||
     current.assignment.certification !== rubric.assignment.certification ||
-    current.assignment.report !== rubric.assignment.report) return false;
+    current.assignment.report !== rubric.assignment.report
+  )
+    return false;
   render(workbook, grade, trans);
   return true;
 }
@@ -65,8 +71,13 @@ export function render(
   if (!rubric) return;
 
   const {
-    assignee, certification, collected, name,
-    report, submission, submitted
+    assignee,
+    certification,
+    collected,
+    name,
+    report,
+    submission,
+    submitted
   } = rubric.assignment;
 
   const notebook = workbook.context.model.sharedModel;
@@ -75,17 +86,28 @@ export function render(
   const position = Object.fromEntries(
     cells.map(({ id }, index) => [id, index + 1])
   );
-  const preview = Object.fromEntries(cells.map(cell => {
-    const line = cell.getSource().split('\n').find(line => line.trim()) ?? '';
-    const trimmed = line.trim();
-    return [cell.id, trimmed.length > 40
-      ? trimmed.slice(0, 40) + '\u2026' : trimmed];
-  }));
+  const preview = Object.fromEntries(
+    cells.map(cell => {
+      const line =
+        cell
+          .getSource()
+          .split('\n')
+          .find(line => line.trim()) ?? '';
+      const trimmed = line.trim();
+      return [
+        cell.id,
+        trimmed.length > 40 ? trimmed.slice(0, 40) + '\u2026' : trimmed
+      ];
+    })
+  );
   const icon = (status: Rubric.Score.Status) =>
-    status === 'correct' ? '\u2705'
-    : status === 'incorrect' ? '\u274c'
-    : status === 'partial' ? '\u26a0\ufe0f'
-    : '--';
+    status === 'correct'
+      ? '\u2705'
+      : status === 'incorrect'
+        ? '\u274c'
+        : status === 'partial'
+          ? '\u26a0\ufe0f'
+          : '--';
   const lines: string[] = [
     '---',
     '',
@@ -96,7 +118,7 @@ export function render(
     `| **${trans.__('Assignee')}** | ${assignee} |`,
     `| **${trans.__('Assignment')}** | ${name} |`,
     `| **${trans.__('Score')}** | ${grade.score.points}` +
-      ` / ${grade.score.possible} |`,
+      ` / ${grade.score.possible} |`
   ];
   if (submission) {
     lines.push(`| **${trans.__('Submitted')}** | ${timestamp(submission)} |`);
@@ -114,8 +136,8 @@ export function render(
   if (ordered.length) {
     lines.push(
       `| # | ${trans.__('Cell')} | ${trans.__('Type')}` +
-         ` | ${trans.__('Score')} | ${trans.__('Status')}` +
-         ` | ${trans.__('Comment')} |`,
+        ` | ${trans.__('Score')} | ${trans.__('Status')}` +
+        ` | ${trans.__('Comment')} |`,
       '|--:|---|---|---|---|---|'
     );
     for (const id of ordered) {
