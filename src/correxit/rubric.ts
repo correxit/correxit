@@ -53,9 +53,10 @@ export namespace Rubric {
     assignment: Assignment;
     cells: Readonly<{ [id: string]: Cell }>;
     id: string;
-    references: Readonly<{ [referent: string]: Cell.Reference; }>;
+    references: Readonly<{ [referent: string]: Cell.Reference }>;
     revised: number;
-  }> & Format;
+  }> &
+    Format;
 
   export type Format = Readonly<{
     cxtformat: typeof CXTFORMAT;
@@ -77,25 +78,28 @@ export namespace Rubric {
   }
 
   /** Cell grading configuration. */
-  export type Cell = Readonly<{
-    id: string;
-    is: 'answerable';
-    payload: string[];
-    points: number;
-    references: null;
-  }> | Readonly<{
-    id: string;
-    is: 'comparable' | 'correctable';
-    payload: null;
-    points: number;
-    references: string[];
-  }> | Readonly<{
-    id: string;
-    is: 'reviewable';
-    payload: null;
-    points: number;
-    references: null;
-  }>;
+  export type Cell =
+    | Readonly<{
+        id: string;
+        is: 'answerable';
+        payload: string[];
+        points: number;
+        references: null;
+      }>
+    | Readonly<{
+        id: string;
+        is: 'comparable' | 'correctable';
+        payload: null;
+        points: number;
+        references: string[];
+      }>
+    | Readonly<{
+        id: string;
+        is: 'reviewable';
+        payload: null;
+        points: number;
+        references: null;
+      }>;
 
   export namespace Cell {
     /** A reference cell that serves as an oracle for scoring. */
@@ -127,13 +131,16 @@ export namespace Rubric {
         (output as KernelMessage.IStreamMsg).content.text;
     }
 
-    export type Toolbar = { [TOOLBAR]?: boolean; };
+    export type Toolbar = { [TOOLBAR]?: boolean };
 
     export const TOOLBAR = 'correxit:cell-toolbar';
 
-    export const types = Object.freeze(
-      ['answerable', 'comparable', 'correctable', 'reviewable']
-    );
+    export const types = Object.freeze([
+      'answerable',
+      'comparable',
+      'correctable',
+      'reviewable'
+    ]);
 
     export async function answer(
       [expected]: string[],
@@ -170,7 +177,9 @@ export namespace Rubric {
         if (typeof value !== 'object' || value === null) return value;
         const record = value as { [key: string]: unknown };
         return Object.fromEntries(
-          Object.keys(record).sort().map(key => [key, order(record[key])])
+          Object.keys(record)
+            .sort()
+            .map(key => [key, order(record[key])])
         );
       };
       const shape = (content: Output['content']) =>
@@ -190,7 +199,7 @@ export namespace Rubric {
         return x.name === y.name && x.text === y.text ? Score.CORRECT : error;
       }
       return { ...Score.UNSCORED, code: 'error-compare' };
-    };
+    }
 
     export async function correct(expected: Output[]): Promise<Score> {
       return expected.some(Output.error) ? Score.INCORRECT : Score.CORRECT;
@@ -215,10 +224,12 @@ export namespace Rubric {
       const dispose = true;
       const future = kernel.requestExecute({ code }, dispose);
       future.onIOPub = (message: KernelMessage.IIOPubMessage) => {
-        if (message.header.msg_type === 'execute_result' ||
-            message.header.msg_type === 'display_data' ||
-            message.header.msg_type === 'stream' ||
-            message.header.msg_type === 'error')
+        if (
+          message.header.msg_type === 'execute_result' ||
+          message.header.msg_type === 'display_data' ||
+          message.header.msg_type === 'stream' ||
+          message.header.msg_type === 'error'
+        )
           outputs.push(message as Output);
       };
       await future.done;
@@ -265,20 +276,21 @@ export namespace Rubric {
       const given = outputs.get(id);
       const { interventions } = rubric.assignment.report;
       const intervention = Score.get(interventions, id);
-      if (!cell)
-        return { ...Score.UNSCORED, code: 'missing-cell-given', id };
+      if (!cell) return { ...Score.UNSCORED, code: 'missing-cell-given', id };
 
       const possible = cell.points;
       if (cell.is === 'reviewable') {
         const score = await review(intervention ?? null);
         if (score.status === 'unscored') return { ...score, id, possible };
 
-        const capped = Math.max(0, Math.min(score.points, possible));
-        const status: Score.Status =
-          capped === possible ? 'correct'
-          : capped === 0 ? 'incorrect'
-          : 'partial';
-        return { ...score, id, points: capped, possible, status };
+        const points = Math.max(0, Math.min(score.points, possible));
+        return {
+          ...score,
+          id,
+          points,
+          possible,
+          status: status(points, possible)
+        };
       }
       if (!given)
         return { ...Score.INCORRECT, code: 'missing-given', id, possible };
@@ -290,8 +302,9 @@ export namespace Rubric {
         return { ...score, id, points: points(score), possible };
       }
 
-      const references = Object.values(rubric.references)
-        .filter(reference => reference.cell === id);
+      const references = Object.values(rubric.references).filter(
+        reference => reference.cell === id
+      );
       const visible = rubric.locked
         ? references.filter(reference => !reference.secret)
         : references;
@@ -302,7 +315,10 @@ export namespace Rubric {
         const expected = outputs.get(reference.referent);
         if (!expected) {
           return {
-            ...Score.INCORRECT, code: 'missing-reference', id, possible
+            ...Score.INCORRECT,
+            code: 'missing-reference',
+            id,
+            possible
           };
         }
         const points = ({ status }: Score) =>
@@ -319,17 +335,22 @@ export namespace Rubric {
         let missing = false;
         for (const reference of visible) {
           const expected = outputs.get(reference.referent);
-          if (!expected) { missing = true; continue; }
+          if (!expected) {
+            missing = true;
+            continue;
+          }
 
           const result = await correct(expected);
           if (result.status === 'correct') earned += reference.points;
         }
         const code = missing ? 'missing-reference' : '';
-        const status: Score.Status =
-          earned === total ? 'correct' : earned === 0 ? 'incorrect' : 'partial';
         return {
-          ...Score.CORRECT, code, id,
-          points: earned, possible: total, status
+          ...Score.CORRECT,
+          code,
+          id,
+          points: earned,
+          possible: total,
+          status: status(earned, total)
         };
       }
       return { ...Score.UNSCORED, code: 'error-is-unknown', id };
@@ -337,7 +358,7 @@ export namespace Rubric {
   }
 
   /** A rubric whose key is absent. */
-  export type Locked = Base & Readonly<{ key: null; locked: true; }>;
+  export type Locked = Base & Readonly<{ key: null; locked: true }>;
 
   export namespace Reference {
     /** @returns the reference for `id`, or `null`. */
@@ -365,8 +386,8 @@ export namespace Rubric {
       };
       const updated = { ...reference, points };
       const total = cell.references.reduce(
-        (sum, id) =>
-          sum + (id === referent ? points : get(rubric, id)!.points), 0
+        (sum, id) => sum + (id === referent ? points : get(rubric, id)!.points),
+        0
       );
       const cells = { ...rubric.cells, [cell.id]: { ...cell, points: total } };
       const references = { ...rubric.references, [referent]: updated };
@@ -406,13 +427,14 @@ export namespace Rubric {
     }>;
     cells: Readonly<{ [id: string]: Cell }>;
     id: string;
-    references: Readonly<{ [referent: string]: Cell.Reference; }>;
-  }> & Format;
+    references: Readonly<{ [referent: string]: Cell.Reference }>;
+  }> &
+    Format;
 
   export type Timestamp = number | null;
 
   /** A rubric whose key is available in memory. */
-  export type Unlocked = Base & Readonly<{ key: string; locked: false; }>;
+  export type Unlocked = Base & Readonly<{ key: string; locked: false }>;
 
   export namespace Assignment {
     export type Overdue = 'accept' | 'dock' | 'reject' | null;
@@ -427,43 +449,39 @@ export namespace Rubric {
       export type Registered = Awaited<ReturnType<Registrar>>;
 
       const course = (x: Course, y: Course): boolean =>
-        x.group === y.group &&
-        registrations(x.assignments, y.assignments);
+        x.group === y.group && registrations(x.assignments, y.assignments);
       const normalize = (x: (Registration | Course)[]): Course[] =>
         x.length && 'group' in x[0]
           ? (x as Course[])
           : [{ assignments: x as Registration[], group: '' }];
-      const registration = (x: Registration, y: Registration): boolean => (
+      const registration = (x: Registration, y: Registration): boolean =>
         x.expiration === y.expiration &&
         x.id === y.id &&
         x.name === y.name &&
-        roster(x.roster, y.roster)
-      );
+        roster(x.roster, y.roster);
       const registrations = (x: Registration[], y: Registration[]): boolean =>
-        x.length === y.length &&
-        x.every((a, i) => registration(a, y[i]));
+        x.length === y.length && x.every((a, i) => registration(a, y[i]));
       const roster = (x: string[], y: string[]): boolean =>
-        x.length === y.length &&
-        x.every((record, i) => record === y[i]);
+        x.length === y.length && x.every((record, i) => record === y[i]);
 
       export function assignment(x: Assignment, y: Assignment): boolean {
-        return x.assignee === y.assignee &&
+        return (
+          x.assignee === y.assignee &&
           x.overdue === y.overdue &&
           x.penalty === y.penalty &&
           registration(x, y) &&
-          resources(x, y);
+          resources(x, y)
+        );
       }
 
-      export function registered(
-        x: Registered, y: Registered
-      ): boolean {
+      export function registered(x: Registered, y: Registered): boolean {
         if (x === y) return true;
         if (x === null || y === null) return false;
         if (x.length !== y.length) return false;
         if (!x.length) return true;
-        const a = normalize(x), b = normalize(y);
-        return a.length === b.length &&
-          a.every((c, i) => course(c, b[i]));
+        const a = normalize(x),
+          b = normalize(y);
+        return a.length === b.length && a.every((c, i) => course(c, b[i]));
       }
 
       export function resources(
@@ -534,10 +552,11 @@ export namespace Rubric {
     }
 
     /** @returns whether an assignment has complete issuance credentials. */
-    export function issued({ assignee, issue, issuer }: Pick<
-      Assignment,
-      'assignee' | 'issue' | 'issuer'
-    >): boolean {
+    export function issued({
+      assignee,
+      issue,
+      issuer
+    }: Pick<Assignment, 'assignee' | 'issue' | 'issuer'>): boolean {
       return !!(assignee && issue && issuer);
     }
 
@@ -556,7 +575,7 @@ export namespace Rubric {
       outputs: Outputs,
       id?: string
     ): Promise<Assignment.Report> {
-      const { assignment: { report } } = rubric;
+      const { report } = rubric.assignment;
       const valid = (id: string) => has(rubric, id);
       const subset = (id ? [id] : Array.from(outputs.keys())).filter(valid);
       const unexecuted = (id: string) => !subset.includes(id) && valid(id);
@@ -575,7 +594,11 @@ export namespace Rubric {
       return { ...report, interventions, scores };
     }
 
-    export async function issue({ assignment, notebook, rubric }: {
+    export async function issue({
+      assignment,
+      notebook,
+      rubric
+    }: {
       assignment: Pick<
         Assignment,
         'assignee' | 'expiration' | 'id' | 'name' | 'overdue' | 'penalty'
@@ -596,20 +619,22 @@ export namespace Rubric {
       const references = Object.fromEntries(
         Object.entries(rubric.references).sort(([a], [b]) => a.localeCompare(b))
       );
-      return security.digest(JSON.stringify({
-        assignee: assignment.assignee,
-        assignment: assignment.id,
-        cells,
-        cxtformat: rubric.cxtformat,
-        expiration: assignment.expiration,
-        name: assignment.name,
-        overdue: assignment.overdue,
-        penalty: assignment.penalty,
-        references,
-        rubric: rubric.id,
-        sources,
-        contents: rubric.contents?.map(Content.terms) ?? null
-      }));
+      return security.digest(
+        JSON.stringify({
+          assignee: assignment.assignee,
+          assignment: assignment.id,
+          cells,
+          cxtformat: rubric.cxtformat,
+          expiration: assignment.expiration,
+          name: assignment.name,
+          overdue: assignment.overdue,
+          penalty: assignment.penalty,
+          references,
+          rubric: rubric.id,
+          sources,
+          contents: rubric.contents?.map(Content.terms) ?? null
+        })
+      );
     }
 
     export async function issuer(
@@ -649,19 +674,18 @@ export namespace Rubric {
       return current === assignment.issue;
     }
 
-    export function late({ expiration, submission }: Pick<
-      Assignment,
-      'expiration' | 'submission'
-    >): boolean {
-      return expiration !== null &&
-        submission !== null &&
-        submission > expiration;
+    export function late({
+      expiration,
+      submission
+    }: Pick<Assignment, 'expiration' | 'submission'>): boolean {
+      return (
+        expiration !== null && submission !== null && submission > expiration
+      );
     }
 
-    export function rejected(assignment: Pick<
-      Assignment,
-      'expiration' | 'overdue' | 'submission'
-    >): boolean {
+    export function rejected(
+      assignment: Pick<Assignment, 'expiration' | 'overdue' | 'submission'>
+    ): boolean {
       return assignment.overdue === 'reject' && late(assignment);
     }
 
@@ -686,7 +710,9 @@ export namespace Rubric {
         if (sentinel(a)) return b;
         if (sentinel(b)) return a;
         return {
-          code: '', comment: '', id: '',
+          code: '',
+          comment: '',
+          id: '',
           points: value(a) + value(b),
           possible: a.possible + b.possible,
           status: 'summary'
@@ -702,17 +728,27 @@ export namespace Rubric {
         assignment.penalty <= 0 ||
         summary.status === 'unscored' ||
         !late(assignment)
-      ) return summary;
+      )
+        return summary;
 
-      const deduction =
-        Math.ceil(summary.possible * assignment.penalty / 100);
+      const deduction = Math.ceil(
+        (summary.possible * assignment.penalty) / 100
+      );
       const docked = Math.max(0, summary.points - deduction);
       return { ...summary, points: docked };
     }
 
     export async function validate(assignment: Assignment) {
       const {
-        assignee, issue, issuer, keys, mac, overdue, penalty, roster, seal
+        assignee,
+        issue,
+        issuer,
+        keys,
+        mac,
+        overdue,
+        penalty,
+        roster,
+        seal
       } = assignment;
       const valid = ['accept', 'dock', 'reject'];
       if (!keys.private.author)
@@ -826,13 +862,13 @@ export namespace Rubric {
       if (points < 0 || points > possible)
         throw new RangeError('intervene: points out of range');
 
-      const status: Status =
-        points === possible ? 'correct'
-        : points === 0 ? 'incorrect'
-        : 'partial';
       return {
-        code: 'intervene', comment, id,
-        points, possible, status
+        code: 'intervene',
+        comment,
+        id,
+        points,
+        possible,
+        status: status(points, possible)
       };
     }
 
@@ -896,7 +932,8 @@ export namespace Rubric {
       throw new Error.Invalid('add error, cell does not accept references');
     if (cell.references !== null) {
       const expected = new Set(cell.references);
-      const mismatch = expected.size !== referents.length ||
+      const mismatch =
+        expected.size !== referents.length ||
         !referents.every(id => expected.delete(id));
       if (mismatch)
         throw new Error.Invalid('add error, cell.references mismatch');
@@ -909,12 +946,15 @@ export namespace Rubric {
     const added = Object.fromEntries(
       references.map(reference => [reference.referent, reference])
     );
-    const points = cell.is === 'correctable'
-      ? references.reduce((sum, reference) => sum + reference.points, 0)
-      : cell.points;
+    const points =
+      cell.is === 'correctable'
+        ? references.reduce((sum, reference) => sum + reference.points, 0)
+        : cell.points;
     const cells = { ...rubric.cells, [cell.id]: { ...cell, points } };
     return {
-      ...rubric, assignment, cells,
+      ...rubric,
+      assignment,
+      cells,
       references: { ...rubric.references, ...added },
       revised: Date.now()
     };
@@ -970,7 +1010,12 @@ export namespace Rubric {
       roster
     };
     const lifecycle = {
-      certification, collected, distribution, seal, submission, submitted
+      certification,
+      collected,
+      distribution,
+      seal,
+      submission,
+      submitted
     };
     const assignment = { ...unsigned, ...lifecycle, mac: '' };
     const assigned = { ...rubric, assignment, key, revised: Date.now() };
@@ -990,8 +1035,14 @@ export namespace Rubric {
     const encoded = revised.toString(36);
     const id = `wb${encoded}${crypto.randomUUID().split('-').shift()}`;
     return {
-      assignment, cells: {}, cxtformat: CXTFORMAT, contents: null, id,
-      locked: false, references: {}, revised
+      assignment,
+      cells: {},
+      cxtformat: CXTFORMAT,
+      contents: null,
+      id,
+      locked: false,
+      references: {},
+      revised
     };
   }
 
@@ -1030,10 +1081,7 @@ export namespace Rubric {
   }
 
   /** Remove a single reference; removes the cell if none remain. */
-  export function dereference(
-    rubric: Unlocked,
-    referent: string
-  ): Unlocked {
+  export function dereference(rubric: Unlocked, referent: string): Unlocked {
     const reference = Reference.get(rubric, referent);
     if (!reference) {
       throw new Error.Invalid(
@@ -1054,9 +1102,10 @@ export namespace Rubric {
     const blank = Assignment.Report.empty();
     const assignment = { ...rubric.assignment, report: blank };
     const { [referent]: _, ...references } = rubric.references;
-    const points = cell.is === 'correctable'
-      ? remaining.reduce((sum, id) => sum + own(references, id)!.points, 0)
-      : cell.points;
+    const points =
+      cell.is === 'correctable'
+        ? remaining.reduce((sum, id) => sum + own(references, id)!.points, 0)
+        : cell.points;
     const cells = {
       ...rubric.cells,
       [cell.id]: { ...cell, points, references: remaining }
@@ -1084,8 +1133,13 @@ export namespace Rubric {
 
   /** @returns the given rubric, locked. */
   export async function lock(rubric: Rubric): Promise<Locked> {
-    identifiers(Object.keys(rubric.cells).concat(Object.keys(rubric.references),
-      Object.keys(rubric.assignment.report.scores), Object.keys(rubric.assignment.report.interventions)));
+    identifiers(
+      Object.keys(rubric.cells).concat(
+        Object.keys(rubric.references),
+        Object.keys(rubric.assignment.report.scores),
+        Object.keys(rubric.assignment.report.interventions)
+      )
+    );
     if (rubric.locked) return rubric;
 
     const blank = { ...rubric.assignment, mac: '' };
@@ -1101,8 +1155,11 @@ export namespace Rubric {
     const assignment = { ...signed.assignment, roster };
     const revised = Date.now();
     return {
-      ...signed, assignment,
-      key: null, locked, revised
+      ...signed,
+      assignment,
+      key: null,
+      locked,
+      revised
     };
   }
 
@@ -1114,30 +1171,45 @@ export namespace Rubric {
   /** @returns a normalized locked rubric or throws. */
   export function normalize(rubric: Partial<Locked> = {}): Locked {
     const {
-      assignment, cells, contents, cxtformat, id, key, locked, references, revised
+      assignment,
+      cells,
+      contents,
+      cxtformat,
+      id,
+      key,
+      locked,
+      references,
+      revised
     } = rubric;
     const object = (value: unknown): value is object =>
       typeof value === 'object' && value !== null;
     const record = (value: unknown): value is { [key: string]: unknown } =>
       object(value) && !Array.isArray(value);
     const absent = (value: object, template: object): string | null =>
-      Object.keys(template).find(field =>
-        !Object.prototype.hasOwnProperty.call(value, field) ||
-        (value as { [key: string]: unknown })[field] === undefined
+      Object.keys(template).find(
+        field =>
+          !Object.prototype.hasOwnProperty.call(value, field) ||
+          (value as { [key: string]: unknown })[field] === undefined
       ) ?? null;
     if (cxtformat !== CXTFORMAT)
       throw new Error.Invalid('invalid rubric, unsupported cxtformat');
     if (contents !== null) {
       if (!Array.isArray(contents))
         throw new Error.Invalid('invalid rubric, missing contents');
-      const invalid = contents.some(entry =>
-        !record(entry) ||
-        typeof entry.id !== 'string' || !entry.id ||
-        typeof entry.type !== 'string' ||
-        !['code', 'markdown', 'raw'].includes(entry.type) ||
-        (entry.digest !== null && (typeof entry.digest !== 'string' || !entry.digest))
+      const invalid = contents.some(
+        entry =>
+          !record(entry) ||
+          typeof entry.id !== 'string' ||
+          !entry.id ||
+          typeof entry.type !== 'string' ||
+          !['code', 'markdown', 'raw'].includes(entry.type) ||
+          (entry.digest !== null &&
+            (typeof entry.digest !== 'string' || !entry.digest))
       );
-      if (invalid || new Set(contents.map(({ id }) => id)).size !== contents.length)
+      if (
+        invalid ||
+        new Set(contents.map(({ id }) => id)).size !== contents.length
+      )
         throw new Error.Invalid('invalid rubric, invalid contents');
     }
     if (!revised) throw new Error.Invalid('invalid rubric, missing revised');
@@ -1189,24 +1261,34 @@ export namespace Rubric {
     }
     if (!record(scores))
       throw new Error.Invalid('invalid rubric, missing assignment scores');
-    if (
-      kernel !== null &&
-      (!record(kernel) || !record(kernel.resources))
-    )
+    if (kernel !== null && (!record(kernel) || !record(kernel.resources)))
       throw new Error.Invalid('invalid rubric, invalid kernel spec');
-    identifiers(Object.keys(cells).concat(Object.keys(references),
-      Object.keys(scores), Object.keys(interventions)));
+    identifiers(
+      Object.keys(cells).concat(
+        Object.keys(references),
+        Object.keys(scores),
+        Object.keys(interventions)
+      )
+    );
     return {
       assignment: assignment as Assignment,
-      cells, contents, cxtformat, id, key, locked, references, revised
+      cells,
+      contents,
+      cxtformat,
+      id,
+      key,
+      locked,
+      references,
+      revised
     };
   }
 
   /** @returns whether any reviewable cell still needs an intervention. */
   export function pending({ assignment, cells }: Rubric): boolean {
-    const { report: { interventions } } = assignment;
-    return Object.values(cells)
-      .some(({ id, is }) => is === 'reviewable' && !Score.get(interventions, id));
+    const { interventions } = assignment.report;
+    return Object.values(cells).some(
+      ({ id, is }) => is === 'reviewable' && !Score.get(interventions, id)
+    );
   }
 
   /** Provision a locked rubric with assignee keys for sealed submission. */
@@ -1222,8 +1304,7 @@ export namespace Rubric {
     reference: Cell.Reference
   ): Unlocked {
     const cell = get(rubric, id);
-    if (!cell)
-      throw new Error.Invalid(`refer error, cell ${id} not found`);
+    if (!cell) throw new Error.Invalid(`refer error, cell ${id} not found`);
     if (cell.is !== 'comparable' && cell.is !== 'correctable')
       throw new Error.Invalid(`refer error, cell ${id} is ${cell.is}`);
 
@@ -1244,9 +1325,10 @@ export namespace Rubric {
     const bound = { ...reference, cell: id };
     const references = { ...rubric.references, [referent]: bound };
     const local = [...cell.references, referent];
-    const points = cell.is === 'correctable'
-      ? local.reduce((sum, id) => sum + own(references, id)!.points, 0)
-      : cell.points;
+    const points =
+      cell.is === 'correctable'
+        ? local.reduce((sum, id) => sum + own(references, id)!.points, 0)
+        : cell.points;
     const cells = {
       ...rubric.cells,
       [id]: { ...cell, points, references: local }
@@ -1264,8 +1346,9 @@ export namespace Rubric {
     };
     const { [id]: _, ...cells } = rubric.cells;
     const references = Object.fromEntries(
-      Object.entries(rubric.references)
-        .filter(([, reference]) => reference.cell !== id)
+      Object.entries(rubric.references).filter(
+        ([, reference]) => reference.cell !== id
+      )
     );
     return { ...rubric, assignment, cells, references, revised: Date.now() };
   }
@@ -1309,13 +1392,15 @@ export namespace Rubric {
 
   /** @returns a formatted rendition of a rubric timestamp. */
   export function timestamp(timestamp: Timestamp, empty = ''): string {
-    return timestamp !== null ? new Date(timestamp).toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit'
-    }) : empty;
+    return timestamp !== null
+      ? new Date(timestamp).toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit'
+        })
+      : empty;
   }
 
   /** @returns a rubric with a reference's secret flag toggled. */
@@ -1335,15 +1420,21 @@ export namespace Rubric {
 
   /** @returns an unlocked rubric after decrypting the roster. */
   export async function unlock(rubric: Locked, key: string): Promise<Unlocked> {
-    const { assignment: { roster: [block] } } = rubric;
-    const plaintext = block ? await security.decrypt(block, key).catch(() => {
-      throw new Error.Unlock('unlock error: could not decrypt roster');
-    }) : '[]';
+    const [block] = rubric.assignment.roster;
+    const plaintext = block
+      ? await security.decrypt(block, key).catch(() => {
+          throw new Error.Unlock('unlock error: could not decrypt roster');
+        })
+      : '[]';
     const roster = JSON.parse(plaintext);
     const assignment = { ...rubric.assignment, roster };
     const revised = Date.now();
     const unlocked: Unlocked = {
-      ...rubric, assignment, key, locked: false, revised
+      ...rubric,
+      assignment,
+      key,
+      locked: false,
+      revised
     };
     await Rubric.validate(unlocked);
     return unlocked;
@@ -1368,17 +1459,30 @@ export namespace Rubric {
   export async function validate(rubric: Unlocked): Promise<void> {
     if (rubric.cxtformat !== CXTFORMAT)
       throw new Error.Invalid('invalid rubric, unsupported cxtformat');
-    identifiers(Object.keys(rubric.cells).concat(Object.keys(rubric.references),
-      Object.keys(rubric.assignment.report.scores), Object.keys(rubric.assignment.report.interventions)));
+    identifiers(
+      Object.keys(rubric.cells).concat(
+        Object.keys(rubric.references),
+        Object.keys(rubric.assignment.report.scores),
+        Object.keys(rubric.assignment.report.interventions)
+      )
+    );
     const { assignment, key } = rubric;
     await Assignment.validate(assignment);
     if (!assignment.mac) return;
-    if (assignment.mac === await mac(rubric, key)) return;
+    if (assignment.mac === (await mac(rubric, key))) return;
     throw new Error.Mismatch('mac mismatch');
   }
 }
 
-const own = <Value>(values: Readonly<{ [id: string]: Value }>, id: string): Value | null =>
+const status = (points: number, possible: number): Rubric.Score.Status => {
+  if (points === possible) return 'correct';
+  return points === 0 ? 'incorrect' : 'partial';
+};
+
+const own = <Value>(
+  values: Readonly<{ [id: string]: Value }>,
+  id: string
+): Value | null =>
   Object.prototype.hasOwnProperty.call(values, id) ? values[id] : null;
 
 /** JupyterLab's metadata copier cannot preserve an own `__proto__` entry. */
@@ -1415,20 +1519,24 @@ const authored = (
 
 const cells = (cells: Readonly<{ [id: string]: Rubric.Cell }>) =>
   Object.fromEntries(
-    Object.keys(cells).sort().map(id => [id, cell(cells[id])])
+    Object.keys(cells)
+      .sort()
+      .map(id => [id, cell(cells[id])])
   );
 
-const reference = (
-  { cell, points, referent, secret }: Rubric.Cell.Reference
-): Rubric.Cell.Reference => ({ cell, points, referent, secret });
+const reference = (value: Rubric.Cell.Reference): Rubric.Cell.Reference => {
+  const { cell, points, referent, secret } = value;
+  return { cell, points, referent, secret };
+};
 
 const references = (
   references: Readonly<{ [referent: string]: Rubric.Cell.Reference }>
-) => Object.fromEntries(
-  Object.keys(references)
-    .sort()
-    .map(id => [id, reference(references[id])])
-);
+) =>
+  Object.fromEntries(
+    Object.keys(references)
+      .sort()
+      .map(id => [id, reference(references[id])])
+  );
 
 const report = ({ interventions, scores }: Rubric.Assignment.Report) => ({
   interventions: sort(interventions),
@@ -1436,9 +1544,12 @@ const report = ({ interventions, scores }: Rubric.Assignment.Report) => ({
 });
 
 /** @returns a sorted record of scores for deterministic hashing. */
-const sort = (scores: { [id: string]: Rubric.Score }) => Object.fromEntries(
-  Object.keys(scores).sort().map(id => [id, scores[id]])
-);
+const sort = (scores: { [id: string]: Rubric.Score }) =>
+  Object.fromEntries(
+    Object.keys(scores)
+      .sort()
+      .map(id => [id, scores[id]])
+  );
 
 /** @returns a list of strings with no duplicate values. */
 const unique = (list: string[]): string[] => Array.from(new Set(list));

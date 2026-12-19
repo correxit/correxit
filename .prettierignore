@@ -4,7 +4,7 @@ node_modules
 **/package.json
 **/package-lock.json
 !/package.json
-correxit
+/correxit/labextension/
 CHANGELOG.md
 *.api.md
 lite/_output

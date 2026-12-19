@@ -120,9 +120,7 @@ export async function sign(
   text: string,
   signer: string | PrivateKey
 ): Promise<string> {
-  const key = typeof signer === 'string'
-    ? await parse(signer)
-    : signer;
+  const key = typeof signer === 'string' ? await parse(signer) : signer;
   const message = await pgp.createCleartextMessage({ text });
   return pgp.sign({ message, signingKeys: key }) as Promise<string>;
 }
@@ -132,11 +130,10 @@ export async function unseal(
   text: string,
   recipient: string | PrivateKey
 ): Promise<string> {
-  const key = typeof recipient === 'string'
-    ? await parse(recipient) : recipient;
+  const key =
+    typeof recipient === 'string' ? await parse(recipient) : recipient;
   const message = await pgp.readMessage({ armoredMessage: text });
-  return (await pgp.decrypt({ message, decryptionKeys: key }))
-    .data as string;
+  return (await pgp.decrypt({ message, decryptionKeys: key })).data as string;
 }
 
 /** Verify an armored cleartext signature and return its signed text. */

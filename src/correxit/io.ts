@@ -25,7 +25,7 @@ const racks = new Map<string, Rack>();
 const home = '';
 const scratch = 'correxit-corrector';
 
-const claim = async(
+const claim = async (
   root: string,
   capacity: number
 ): Promise<{ index: number; release: () => Promise<void> }> => {
@@ -52,7 +52,7 @@ const claim = async(
   };
 };
 
-const clear = async(
+const clear = async (
   { contents }: ServiceManager.IManager,
   path: string
 ): Promise<void> => {
@@ -61,7 +61,7 @@ const clear = async(
   await Promise.all(entries.map(({ path }) => contents.delete(path)));
 };
 
-const directory = async(
+const directory = async (
   manager: ServiceManager.IManager,
   pwd: string,
   path: string
@@ -80,7 +80,7 @@ const encode = (data: Uint8Array): string => {
   return btoa(binary);
 };
 
-const mount = async(
+const mount = async (
   manager: ServiceManager.IManager,
   dir: string,
   root: string,
@@ -166,7 +166,12 @@ export async function create(options: {
   notebook: INotebookContent;
   path: string;
 }): Promise<boolean> {
-  const { notebook, factory, manager, manager: { contents } } = options;
+  const {
+    notebook,
+    factory,
+    manager,
+    manager: { contents }
+  } = options;
   const ext = '.ipynb';
   const path = PathExt.dirname(options.path);
   const type = 'notebook';
@@ -248,7 +253,10 @@ export async function request(
     const rubric = Workbook.open(workbook, true);
     if (!rubric) {
       const notebook = context.model.toJSON() as INotebookContent;
-      if (strict && Object.prototype.hasOwnProperty.call(notebook.metadata, 'correxit'))
+      if (
+        strict &&
+        Object.prototype.hasOwnProperty.call(notebook.metadata, 'correxit')
+      )
         throw new Correxit.Error.Fetch('Invalid Correxit workbook');
       context.dispose();
       return null;
@@ -290,7 +298,13 @@ export async function resources(
  *
  * @returns the path of the staged notebook.
  */
-export async function stage({ capacity, dir, manager, notebook, resources } : {
+export async function stage({
+  capacity,
+  dir,
+  manager,
+  notebook,
+  resources
+}: {
   capacity: number;
   dir: string;
   manager: ServiceManager.IManager;

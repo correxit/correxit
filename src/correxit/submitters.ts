@@ -5,8 +5,10 @@ import * as security from './security';
 export async function manual(payload: Submitter.Payload): Promise<string> {
   const { identifier, notebook, submission } = payload;
   const { assignee, issue, rubric: id } = identifier;
-  const collapse = ({ id, source }: Notebook.Cell) =>
-    [id, Array.isArray(source) ? source.join('') : source];
+  const collapse = ({ id, source }: Notebook.Cell) => [
+    id,
+    Array.isArray(source) ? source.join('') : source
+  ];
   const sources = notebook.cells
     .map(collapse)
     .sort(([a], [b]) => String(a).localeCompare(String(b)));

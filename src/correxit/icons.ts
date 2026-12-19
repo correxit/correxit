@@ -27,49 +27,33 @@ import SHARED from '../../style/monitor/icons/shared.svg';
 import TEMPLATE from '../../style/monitor/icons/template.svg';
 import UNLOCKED from '../../style/monitor/icons/unlocked.svg';
 
+const icon = (name: string, svgstr: string) =>
+  new LabIcon({ name: `correxit:${name}`, svgstr });
+
 export namespace Icons {
-  export const answerable =
-    new LabIcon({ name: 'correxit:answerable', svgstr: ANSWERABLE });
-  export const assignee =
-    new LabIcon({ name: 'correxit:assignee', svgstr: ASSIGNEE });
-  export const assignment =
-    new LabIcon({ name: 'correxit:assignment', svgstr: ASSIGNMENT });
-  export const certify =
-    new LabIcon({ name: 'correxit:certify', svgstr: CERTIFY });
-  export const comment =
-    new LabIcon({ name: 'correxit:comment', svgstr: COMMENT });
-  export const comparable =
-    new LabIcon({ name: 'correxit:comparable', svgstr: COMPARABLE });
-  export const correxit =
-    new LabIcon({ name: 'correxit:correxit', svgstr: CORREXIT });
-  export const convert =
-    new LabIcon({ name: 'correxit:convert', svgstr: CONVERT });
-  export const correct =
-    new LabIcon({ name: 'correxit:correct', svgstr: CORRECT });
-  export const correctable =
-    new LabIcon({ name: 'correxit:correctable', svgstr: CORRECTABLE });
+  export const answerable = icon('answerable', ANSWERABLE);
+  export const assignee = icon('assignee', ASSIGNEE);
+  export const assignment = icon('assignment', ASSIGNMENT);
+  export const certify = icon('certify', CERTIFY);
+  export const comment = icon('comment', COMMENT);
+  export const comparable = icon('comparable', COMPARABLE);
+  export const correxit = icon('correxit', CORREXIT);
+  export const convert = icon('convert', CONVERT);
+  export const correct = icon('correct', CORRECT);
+  export const correctable = icon('correctable', CORRECTABLE);
   export const csv = spreadsheetIcon;
   export const folder = folderIcon;
-  export const kernel =
-    new LabIcon({ name: 'correxit:kernel', svgstr: KERNEL });
-  export const key = new LabIcon({ name: 'correxit:key', svgstr: KEY });
-  export const locked =
-    new LabIcon({ name: 'correxit:locked', svgstr: LOCKED });
+  export const kernel = icon('kernel', KERNEL);
+  export const key = icon('key', KEY);
+  export const locked = icon('locked', LOCKED);
   export const refer = addIcon;
-  export const remove =
-    new LabIcon({ name: 'correxit:remove', svgstr: REMOVE });
+  export const remove = icon('remove', REMOVE);
   export const reset = notebookIcon;
-  export const reviewable =
-    new LabIcon({ name: 'correxit:reviewable', svgstr: REVIEWABLE });
-  export const roster =
-    new LabIcon({ name: 'correxit:roster', svgstr: ROSTER });
+  export const reviewable = icon('reviewable', REVIEWABLE);
+  export const roster = icon('roster', ROSTER);
   export const save = saveIcon;
-  export const secret =
-    new LabIcon({ name: 'correxit:secret', svgstr: SECRET });
-  export const shared =
-    new LabIcon({ name: 'correxit:shared', svgstr: SHARED });
-  export const template =
-    new LabIcon({ name: 'correxit:template', svgstr: TEMPLATE });
-  export const unlocked =
-    new LabIcon({ name: 'correxit:unlocked', svgstr: UNLOCKED });
+  export const secret = icon('secret', SECRET);
+  export const shared = icon('shared', SHARED);
+  export const template = icon('template', TEMPLATE);
+  export const unlocked = icon('unlocked', UNLOCKED);
 }

@@ -24,11 +24,16 @@ export const LIMIT = 500;
 /** Notifies that the UI needs to be refreshed. */
 export const refreshed: ISignal<object, void> = signal;
 
-/** Retain an exact headless context for the lifetime of its draft controller. */
+/** Retain the draft's headless context until its controller releases it. */
 export function retain(workbook: Workbook.Headless) {
   const id = UUID.uuid4();
   contexts.set(id, workbook);
-  return { id, dispose: () => { contexts.delete(id); } };
+  return {
+    id,
+    dispose: () => {
+      contexts.delete(id);
+    }
+  };
 }
 
 /** Resolve an explicit context without falling back to its path or focus. */
