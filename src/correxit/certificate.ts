@@ -16,11 +16,11 @@ const icons = new Map<Rubric.Score.Status, string>([
   ['partial', '⚠️']
 ]);
 
-function preview(source: string): string {
+const preview = (source: string): string => {
   const lines = source.split('\n');
   const first = lines.find(line => line.trim())?.trim() ?? '';
   return first.length > 40 ? first.slice(0, 40) + '…' : first;
-}
+};
 
 /** Remove the score report when a certified workbook becomes editable. */
 export function remove(workbook: Workbook): void {

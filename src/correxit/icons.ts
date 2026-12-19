@@ -27,9 +27,8 @@ import SHARED from '../../style/monitor/icons/shared.svg';
 import TEMPLATE from '../../style/monitor/icons/template.svg';
 import UNLOCKED from '../../style/monitor/icons/unlocked.svg';
 
-function icon(name: string, svgstr: string) {
-  return new LabIcon({ name: `correxit:${name}`, svgstr });
-}
+const icon = (name: string, svgstr: string) =>
+  new LabIcon({ name: `correxit:${name}`, svgstr });
 
 export namespace Icons {
   export const answerable = icon('answerable', ANSWERABLE);

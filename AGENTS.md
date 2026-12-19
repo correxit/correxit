@@ -30,6 +30,8 @@ in one place and link to it elsewhere.
 - Prefer pure functions and namespaces. Reserve classes for framework APIs.
   Use discriminated unions for mutually exclusive states. In `Reified`,
   the guard `if (!rubric) return` also narrows `workbook` to `Workbook`.
+- Prefer `function` for exported operations and `const` arrow functions for
+  private helpers. Follow the module's existing convention where it differs.
 - Prefer `map`, `filter`, and `find`. Build records with `Object.fromEntries`.
   Use `reduce` for aggregates. Avoid copying the accumulator on every step.
 

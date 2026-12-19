@@ -1474,10 +1474,10 @@ export namespace Rubric {
   }
 }
 
-function status(points: number, possible: number): Rubric.Score.Status {
+const status = (points: number, possible: number): Rubric.Score.Status => {
   if (points === possible) return 'correct';
   return points === 0 ? 'incorrect' : 'partial';
-}
+};
 
 const own = <Value>(
   values: Readonly<{ [id: string]: Value }>,
