@@ -7,7 +7,7 @@ import { Assignment, Correxit, Workbook } from '.';
 import * as io from './io';
 import * as security from './security';
 
-export type Emission = { slots: (string | number)[]; type: string; };
+export type Emission = { slots: (string | number)[]; type: string };
 
 export type Emitter = AsyncIterable<Emission>;
 
@@ -56,15 +56,19 @@ export async function* propagate({
     for (const reference of encrypted)
       yield { type: 'encrypted', slots: [reference] };
 
-    const load = async (name: string) =>
-      ({ name, data: await io.load(manager, parent, name) });
+    const load = async (name: string) => ({
+      name,
+      data: await io.load(manager, parent, name)
+    });
     let resources: Correxit.Resource[] | null = null;
     if (rubric.assignment.resources) {
       try {
         resources = await Promise.all(rubric.assignment.resources.map(load));
-        await Promise.all(resources.map(({ data, name }) =>
-          io.write(manager, PathExt.join(directory.path, name), data)
-        ));
+        await Promise.all(
+          resources.map(({ data, name }) =>
+            io.write(manager, PathExt.join(directory.path, name), data)
+          )
+        );
       } catch (error) {
         yield { type: 'error', slots: [`${error}`] };
         return;
@@ -90,7 +94,7 @@ export async function* propagate({
 
       let distributed = true;
       try {
-        if (!await distributor(propagated)) {
+        if (!(await distributor(propagated))) {
           yield { type: 'skipped', slots: [assignee] };
           yield { type: 'progress', slots: [++progress, total] };
           continue;

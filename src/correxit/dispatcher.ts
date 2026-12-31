@@ -54,8 +54,7 @@ export function dispatch<Plugin>(
             deactivator = deactivate;
           }
         } else {
-          if (!token)
-            console.warn(id, 'Secrets manager token unavailable');
+          if (!token) console.warn(id, 'Secrets manager token unavailable');
           deactivator = deactivate;
         }
         return plugin;
@@ -65,11 +64,16 @@ export function dispatch<Plugin>(
   });
 }
 
-function anonymize({ id, secrets, state, token }: {
-  id: string,
-  secrets: ISecretsManager,
-  state: State,
-  token: symbol
+function anonymize({
+  id,
+  secrets,
+  state,
+  token
+}: {
+  id: string;
+  secrets: ISecretsManager;
+  state: State;
+  token: symbol;
 }): ISettingRegistry.IPlugin.Transform {
   let pending = Promise.resolve();
   return plugin => {
@@ -80,9 +84,13 @@ function anonymize({ id, secrets, state, token }: {
       delete user!.moodle.token;
       plugin.raw = JSON.stringify(user);
       pending = pending.then(() =>
-        secrets.set(token, id, 'moodle-token', {
-          namespace: id, id: 'moodle-token', value: found
-        }).catch(reason => console.warn(id, 'secret set failed', reason))
+        secrets
+          .set(token, id, 'moodle-token', {
+            namespace: id,
+            id: 'moodle-token',
+            value: found
+          })
+          .catch(reason => console.warn(id, 'secret set failed', reason))
       );
     }
     if (plugin.data.composite) {
@@ -93,12 +101,18 @@ function anonymize({ id, secrets, state, token }: {
   };
 }
 
-async function subscribe({ id, registry, secrets, state, token }: {
-  id: string,
-  registry: ISettingRegistry,
-  secrets: ISecretsManager,
-  state: State,
-  token: symbol
+async function subscribe({
+  id,
+  registry,
+  secrets,
+  state,
+  token
+}: {
+  id: string;
+  registry: ISettingRegistry;
+  secrets: ISecretsManager;
+  state: State;
+  token: symbol;
 }): Promise<() => void> {
   registry.transform(id, {
     compose: anonymize({ id, secrets, state, token })

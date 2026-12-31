@@ -1,10 +1,16 @@
 import { CommandRegistry } from '@lumino/commands';
+import { PromiseDelegate } from '@lumino/coreutils';
 import React, { act } from 'react';
 import { useCommand } from '../correxit/use-command';
 
 const { createRoot } = jest.requireActual('react-dom/client');
 
-describe('command stream rendering pauses', () => {
+function Probe({ commands }: { commands: CommandRegistry }) {
+  useCommand(commands, 'distribute');
+  return null;
+}
+
+describe('command stream cleanup', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,6 +19,25 @@ describe('command stream rendering pauses', () => {
   afterEach(() => {
     jest.useRealTimers();
     delete (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+  });
+
+  it('closes a late stream without pulling its first item', async () => {
+    const commands = new CommandRegistry();
+    const stream = (async function* () {
+      yield 'late';
+    })();
+    const next = jest.spyOn(stream, 'next');
+    const close = jest.spyOn(stream, 'return');
+    const pending = new PromiseDelegate<typeof stream>();
+    commands.addCommand('distribute', { execute: () => pending.promise });
+
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<Probe commands={commands} />));
+    act(() => root.unmount());
+    await act(async () => pending.resolve(stream));
+
+    expect(next).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it.each([false, true])(
@@ -34,13 +59,9 @@ describe('command stream rendering pauses', () => {
             }
           })()
       });
-      const Probe = () => {
-        useCommand(commands, 'distribute');
-        return null;
-      };
       const root = createRoot(document.createElement('div'));
       try {
-        await act(async () => root.render(<Probe />));
+        await act(async () => root.render(<Probe commands={commands} />));
         expect(started).not.toHaveBeenCalled();
         expect(closed).not.toHaveBeenCalled();
         if (canceled) act(() => root.unmount());

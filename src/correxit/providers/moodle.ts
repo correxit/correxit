@@ -1,5 +1,10 @@
 import { URLExt } from '@jupyterlab/coreutils';
-import type { Collector, Distributor, Identifier, Registrar } from '@correxit/contracts';
+import type {
+  Collector,
+  Distributor,
+  Identifier,
+  Registrar
+} from '@correxit/contracts';
 import * as Error from '../error';
 
 export namespace Moodle {
@@ -55,7 +60,8 @@ export namespace Moodle {
   const student = ({ roles = [] }: User): boolean =>
     !roles.length || roles.some(({ shortname }) => shortname === 'student');
   const normalize = (records: User[]): string[] =>
-    [...new Set(records.filter(student).map(identify))].filter(Boolean)
+    [...new Set(records.filter(student).map(identify))]
+      .filter(Boolean)
       .sort((a, b) => a.localeCompare(b));
   const upload = async (
     url: string,
@@ -65,9 +71,10 @@ export namespace Moodle {
     itemid = 0
   ): Promise<number> => {
     const form = new FormData();
-    const type = typeof content === 'string'
-      ? 'application/json'
-      : 'application/octet-stream';
+    const type =
+      typeof content === 'string'
+        ? 'application/json'
+        : 'application/octet-stream';
     const blob = new Blob([content], { type });
     form.append('token', token);
     form.append('filearea', 'draft');
@@ -80,8 +87,8 @@ export namespace Moodle {
     });
     if (!response.ok) {
       const reason = await response.text().catch(() => '');
-      const message = reason ||
-        `Upload failed (${response.status} ${response.statusText})`;
+      const message =
+        reason || `Upload failed (${response.status} ${response.statusText})`;
       throw new Error.Plugin(message);
     }
 
@@ -136,10 +143,10 @@ export namespace Moodle {
     users: User[]
   ): Map<string, number> => {
     const enrolled = new Map(users.map(user => [identify(user), user.id]));
-    participants.set(
-      String(course),
-      { expires: Date.now() + TTL, users: enrolled }
-    );
+    participants.set(String(course), {
+      expires: Date.now() + TTL,
+      users: enrolled
+    });
     return enrolled;
   };
 
@@ -217,7 +224,8 @@ export namespace Moodle {
         'mod_assign_get_grades',
         `assignmentids[0]=${assignment}`
       );
-      const assigned = result.assignments.flatMap(({ grades }) => grades)
+      const assigned = result.assignments
+        .flatMap(({ grades }) => grades)
         .some(({ userid }) => userid === user);
       if (assigned) return false;
     }
@@ -226,8 +234,11 @@ export namespace Moodle {
     if (resources) {
       for (const resource of resources) {
         draft = await upload(
-          url, token, resource.data.buffer as ArrayBuffer,
-          resource.name, draft
+          url,
+          token,
+          resource.data.buffer as ArrayBuffer,
+          resource.name,
+          draft
         );
       }
     }
@@ -260,7 +271,8 @@ export namespace Moodle {
       'mod_assign_get_assignments'
     );
     const populated = ({ assignments }: Course) => assignments.length > 0;
-    const courses = records.courses.filter(populated)
+    const courses = records.courses
+      .filter(populated)
       .sort(
         (a, b) =>
           a.id - b.id ||

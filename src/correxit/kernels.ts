@@ -145,9 +145,10 @@ export async function lease(workbook: Workbook): Promise<Leased | null> {
     void dispose(started.session);
     if (mark === epoch) relinquish();
   };
-  const timer = configuration.timeout > 0
-    ? setTimeout(expire, configuration.timeout * 1000)
-    : null;
+  const timer =
+    configuration.timeout > 0
+      ? setTimeout(expire, configuration.timeout * 1000)
+      : null;
   const release = async () => {
     if (released) return;
     released = true;
@@ -226,16 +227,18 @@ async function start(
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     const deadline = configuration.timeout * 1000;
-    const ready = configuration.timeout > 0
-      ? Promise.race([
-          kernel.info,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(
-              () => reject(new Error('kernel: info timeout')), deadline
-            );
-          })
-        ])
-      : kernel.info;
+    const ready =
+      configuration.timeout > 0
+        ? Promise.race([
+            kernel.info,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error('kernel: info timeout')),
+                deadline
+              );
+            })
+          ])
+        : kernel.info;
     try {
       await ready;
     } catch (error) {
@@ -328,7 +331,7 @@ function keep(started: Started): void {
 /** @returns the idle-kernel list for `runtime`, creating it on first access. */
 function shelf(runtime: Runtime): Idle[] {
   let entries = pool.get(runtime.key);
-  if (!entries) pool.set(runtime.key, entries = []);
+  if (!entries) pool.set(runtime.key, (entries = []));
   return entries;
 }
 
@@ -367,8 +370,12 @@ function remove(idle: Idle): void {
 
 /** Shuts down and disposes a session and its kernel. Idempotent. */
 async function dispose(session: Session.ISessionConnection): Promise<void> {
-  if (!session.isDisposed)
-    await session.shutdown().catch(() => {}).finally(() => session.dispose());
+  if (!session.isDisposed) {
+    await session
+      .shutdown()
+      .catch(() => {})
+      .finally(() => session.dispose());
+  }
 }
 
 /** Wakes the next caller blocked on a pool slot. */

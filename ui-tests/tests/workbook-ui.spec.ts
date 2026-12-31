@@ -3118,7 +3118,8 @@ test('certify docks a late workbook by penalty percentage', async ({
 test('unlock removes the old score report before recertification', async ({
   page
 }) => {
-  const { dispose } = await setup(page, [{ id: 'cell', source: 'print(42)' }]);
+  const source = '\nprint(42)\nprint(43)';
+  const { dispose } = await setup(page, [{ id: 'cell', source }]);
 
   const result = await page.evaluate(async () => {
     const { Workbook, Rubric } = (window as any).__correxit__;
@@ -3188,12 +3189,15 @@ test('unlock removes the old score report before recertification', async ({
   });
 
   expect(result.original).toHaveLength(1);
+  expect(result.original[0]).toContain('`print(42)`');
   expect(result.original[0]).toContain('Original feedback');
   expect(result.original[0]).toContain('2 / 2');
+  expect(result.original[0]).toContain('✅');
   expect(result.cleared).toHaveLength(0);
   expect(result.revised).toHaveLength(1);
   expect(result.revised[0]).toContain('Revised feedback');
   expect(result.revised[0]).toContain('1 / 2');
+  expect(result.revised[0]).toContain('⚠️');
   expect(result.revised[0]).not.toContain('Original feedback');
   await dispose();
 });
