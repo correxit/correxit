@@ -163,13 +163,22 @@ proposal, and a later attempt receives a fresh identity.
 
 ### Active workbook
 
-Command arguments must be serializable. Synchronous command logic (`isEnabled`,
-`isVisible`) resolves the current workbook and cell via `state.workbook()` and
-`state.cell()`. Async `execute` functions use `reify()` to resolve a workbook
-by checking state and/or fetching when appropriate. Draft saves identify their
-originating view or a headless context retained for the draft's lifetime;
-expired identifiers never fall back to another workbook. Path-only commands
-continue to fetch a fresh headless context.
+Command arguments must be serializable. Notebook and cell toolbars pass the
+notebook panel's `widgetId` when available. For both command state and
+execution, `resolve()` finds the panel in the notebook tracker and captures
+its active cell for cell toolbar commands. `reify()` uses that result before
+yielding, so a change of focus or selection cannot redirect the command.
+
+Without an explicit target, commands follow the monitor. Corrector and
+Reviewer can select a headless workbook or clear the selection while a
+notebook is open. Submission, revision, grading, and locking commands need
+a panel or an explicit path. Reset always needs a panel.
+
+Draft saves, enrollment, and score edits share the editor's target.
+The progress widget retains its own target until propagation ends. Each
+target identifies a panel by `widgetId` or a headless workbook by `context`.
+An expired target never falls back to the path or focus. Path-only commands
+fetch a fresh headless context.
 
 Use `Workbook.open()` to retrieve the current rubric.
 

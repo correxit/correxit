@@ -255,7 +255,9 @@ export const Header: React.FC<{
     Rubric.Assignment.issued(assignment) &&
     assignment.distribution === null;
   const view = phase(rubric, trans, unstarted);
-  const next = step(rubric, trans, distributable);
+  const next = Workbook.headed(workbook)
+    ? step(rubric, trans, distributable)
+    : null;
   const lines = assignment ? trail(assignment, trans) : [];
   if (unstarted) lines.push(trans.__('Unstarted'));
   const line = lines.at(-1) || '';
@@ -292,22 +294,24 @@ export const Header: React.FC<{
       {!!rubric && editor?.id === rubric.id && (
         <Assignment {...{ commands, editor, trans, workbook }} />
       )}
-      <div className="correxit-sidebar-next">
-        <div className="correxit-sidebar-next-copy">
-          <span className="correxit-sidebar-next-label">
-            {trans.__('Next')}
-          </span>
-          <span className="correxit-sidebar-next-body">{next.body}</span>
-        </div>
-        {next.command && (
-          <div className="correxit-sidebar-next-actions">
-            <CommandToolbarButtonComponent
-              commands={commands}
-              id={next.command}
-            />
+      {next && (
+        <div className="correxit-sidebar-next">
+          <div className="correxit-sidebar-next-copy">
+            <span className="correxit-sidebar-next-label">
+              {trans.__('Next')}
+            </span>
+            <span className="correxit-sidebar-next-body">{next.body}</span>
           </div>
-        )}
-      </div>
+          {next.command && (
+            <div className="correxit-sidebar-next-actions">
+              <CommandToolbarButtonComponent
+                commands={commands}
+                id={next.command}
+              />
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 };

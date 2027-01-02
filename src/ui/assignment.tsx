@@ -109,7 +109,7 @@ const Editor: React.FC<{
   const [pending, setPending] = useState(false);
   const assignment = locked ? rubric.assignment : Draft.view(state);
   const cached = rubric.id;
-  const { edit } = editor;
+  const { edit, target } = editor;
   useEffect(() => {
     const store = (next: Registered) =>
       setRegistered(current =>
@@ -122,7 +122,7 @@ const Editor: React.FC<{
       setPending(!current);
       if (current?.cached === cached && now < current.expires) return;
       try {
-        const result = await commands.execute(enroll).catch(_ => null);
+        const result = await commands.execute(enroll, target).catch(_ => null);
         const registered = result as Registered;
         enrolled.set(workbook, { cached, expires: now + TTL, registered });
         store(registered);
@@ -131,7 +131,7 @@ const Editor: React.FC<{
       }
     };
     void request();
-  }, [cached, commands, workbook]);
+  }, [cached, commands, target, workbook]);
   useEffect(() => {
     if (locked) return;
 
@@ -211,7 +211,7 @@ const Editor: React.FC<{
             {trans.__('Replace existing')}
           </label>
           <CommandToolbarButtonComponent
-            args={{ overwrite }}
+            args={{ ...target, overwrite }}
             commands={commands}
             id={track}
           />

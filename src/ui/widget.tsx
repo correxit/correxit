@@ -94,7 +94,7 @@ export class SidebarWidget extends ReactWidget {
   protected async subscribe(monitor: Correxit.Monitor) {
     for await (const workbook of monitor) {
       if (this.isDisposed) return;
-      this.workbook = workbook;
+      this.workbook = state.live(workbook) ? workbook : null;
     }
   }
 }

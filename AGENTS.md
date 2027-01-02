@@ -165,8 +165,8 @@ pixi run jlpm playwright test tests/workbook-ui.spec.ts
 - Reset the file browser to `.` before creating, closing, or deleting
   notebooks. After creation, wait for `shell.currentWidget.context.path`
   to match the new file. Shut down sessions in teardown.
-- If `state.workbook()` lags during configuration, fall back to
-  `shell.currentWidget` only when it is a `NotebookPanel`.
+- To configure a specific panel, pass its `widgetId`. Implicit commands
+  follow the monitor even when another notebook has focus.
 - Await `correxit:inject`, then call the injector it returns. Do not await
   `correxit:configure` while the overlay is open. In `page.evaluate`,
   schedule it with `window.setTimeout(..., 0)` so the evaluation returns.

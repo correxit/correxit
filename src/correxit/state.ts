@@ -2,6 +2,8 @@ import { ISignal, Signal } from '@lumino/signaling';
 import { UUID } from '@lumino/coreutils';
 import { Rubric, Workbook } from '.';
 
+export type Target = { context: string } | { widgetId: string };
+
 const signal = new Signal<object, void>({});
 const contexts = new Map<string, Workbook.Headless>();
 const guard = ({ content: notebook }: Workbook.Headed) => {
@@ -24,24 +26,6 @@ export const LIMIT = 500;
 /** Notifies that the UI needs to be refreshed. */
 export const refreshed: ISignal<object, void> = signal;
 
-/** Retain the draft's headless context until its controller releases it. */
-export function retain(workbook: Workbook.Headless) {
-  const id = UUID.uuid4();
-  contexts.set(id, workbook);
-  return {
-    id,
-    dispose: () => {
-      contexts.delete(id);
-    }
-  };
-}
-
-/** Resolve an explicit context without falling back to its path or focus. */
-export function resolve(id: string): Workbook.Headless | null {
-  const workbook = contexts.get(id);
-  return workbook && !workbook.context.isDisposed ? workbook : null;
-}
-
 /**
  * Caches a cell score in memory.
  *
@@ -61,11 +45,12 @@ export function cache(workbook: Workbook, id: string, score: Rubric.Score) {
 }
 
 /** @returns the resolved cell id from command arguments. */
-export function cell(args: Partial<Rubric.Cell & Rubric.Cell.Toolbar>): string {
-  const active = workbook();
-  const notebook = Workbook.headed(active) ? active.content : null;
+export function cell(
+  workbook: Workbook,
+  args: Rubric.Cell.Toolbar & { id?: string | null }
+): string {
   const toolbar = args[Rubric.Cell.TOOLBAR];
-  return args.id || (toolbar && notebook?.activeCell?.model.id) || '';
+  return args.id || (toolbar && workbook.content?.activeCell?.model.id) || '';
 }
 
 /** @returns the active reviewer cursor cell ID; caches the update if given. */
@@ -75,6 +60,13 @@ export function cursor(update?: string | null): string | null {
     refresh();
   }
   return state.cursor;
+}
+
+/** A panel can close while another panel keeps its context alive. */
+export function live(workbook: Workbook | null): workbook is Workbook {
+  return (
+    !!workbook && !workbook.context.isDisposed && !workbook.content?.isDisposed
+  );
 }
 
 /** Notify the sidebar to re-render. */
@@ -97,6 +89,29 @@ export function report(
   const score = Rubric.Score.resolve(rubric.assignment.report, id);
   if (score) cache(workbook, id, score);
   return score;
+}
+
+/** Resolve an explicit context without falling back to its path or focus. */
+export function resolve(id: string): Workbook.Headless | null {
+  const workbook = contexts.get(id);
+  return workbook && !workbook.context.isDisposed ? workbook : null;
+}
+
+/** Keep a command target stable until its controller releases it. */
+export function retain(workbook: Workbook) {
+  if (Workbook.headed(workbook)) {
+    const key = workbook.id;
+    return { key, target: { widgetId: key } };
+  }
+  const key = UUID.uuid4();
+  contexts.set(key, workbook);
+  return {
+    key,
+    target: { context: key },
+    dispose: () => {
+      contexts.delete(key);
+    }
+  };
 }
 
 /** @returns the active workbook; caches the update if given. */

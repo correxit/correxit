@@ -97,6 +97,7 @@ export namespace Workbook {
   export type Headed = {
     readonly content: Notebook;
     readonly context: DocumentRegistry.IContext<INotebookModel>;
+    readonly id: string;
   };
 
   /** A workbook retaining document context without a live notebook widget. */
@@ -1175,7 +1176,7 @@ export namespace Workbook {
     // Prepared replacements belong to the notebook we started decrypting.
     const started = revision(workbook);
     const changed = () =>
-      context.isDisposed ||
+      !state.live(workbook) ||
       context.path !== path ||
       revision(workbook) !== started;
     const key = await security.derive(credentials, id);

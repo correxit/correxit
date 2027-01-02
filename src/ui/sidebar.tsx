@@ -21,7 +21,7 @@ export function Sidebar(props: Sidebar.Props) {
       <Header {...{ commands, editor, trans, workbook }} />
       {workbook && (
         <>
-          <Body {...{ commands, trans, workbook }} />
+          {editor && <Body {...{ commands, editor, trans, workbook }} />}
           <section
             aria-label={trans.__('Sidebar actions')}
             className="correxit-sidebar-footer"

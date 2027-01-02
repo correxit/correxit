@@ -289,40 +289,27 @@ const monitor: JupyterFrontEndPlugin<Correxit.Monitor> = {
         Correxit.CommandIDs.submit,
         Correxit.CommandIDs.unlock
       ];
-      let ready = false;
       const notify = () =>
-        ready && ui.forEach(command => commands.notifyCommandChanged(command));
+        ui.forEach(command => commands.notifyCommandChanged(command));
       const monitor = new Stream<null, Workbook | null>(null);
-      const swap = (prev: Workbook | null, next: Workbook | null) => {
-        prev?.context.fileChanged.disconnect(notify);
-        prev?.context.model.sharedModel.metadataChanged.disconnect(notify);
-        next?.context.fileChanged.connect(notify);
-        next?.context.model.sharedModel.metadataChanged.connect(notify);
+      const watch = ({ context }: Workbook) => {
+        context.fileChanged.connect(notify, monitor);
+        context.model.sharedModel.metadataChanged.connect(notify, monitor);
       };
-      const injector: (workbook: Workbook | null) => void = (
-        previous => workbook => {
-          if (workbook === state.workbook()) return;
-          Workbook.open(workbook, true);
-          swap(previous, workbook);
-          state.workbook(workbook);
-          previous = workbook;
-          monitor.emit(workbook);
-          notify();
+      const injector: Correxit.Injector = workbook => {
+        const previous = state.workbook();
+        if (workbook === previous) return;
+        if (Workbook.headless(previous) && !previous.context.isDisposed) {
+          const { context } = previous;
+          context.fileChanged.disconnect(notify, monitor);
+          context.model.sharedModel.metadataChanged.disconnect(notify, monitor);
         }
-      )(null as Workbook | null);
-      const slots = {
-        shell: (_: unknown, { newValue }: { newValue: unknown }) =>
-          injector(newValue instanceof NotebookPanel ? newValue : null),
-        tracker: (_: unknown, workbook: Workbook.Headed | null) =>
-          injector(workbook)
+        if (Workbook.headless(workbook)) watch(workbook);
+        Workbook.open(workbook, true);
+        state.workbook(workbook);
+        monitor.emit(workbook);
+        notify();
       };
-      shell.currentChanged?.connect(slots.shell);
-      tracker.currentChanged.connect(slots.tracker);
-      injector(
-        shell.currentWidget instanceof NotebookPanel
-          ? shell.currentWidget
-          : null
-      );
       const added = Correxit.commands(app, {
         collector,
         distributor,
@@ -330,17 +317,26 @@ const monitor: JupyterFrontEndPlugin<Correxit.Monitor> = {
         injector,
         registrar,
         submitter,
+        tracker,
         translator,
         unlocker
       });
-      ready = true;
-      notify();
+      tracker.forEach(watch);
+      tracker.widgetAdded.connect((_, panel) => {
+        watch(panel);
+        notify();
+      }, monitor);
+      shell.currentChanged?.connect((_, { newValue }) => {
+        injector(newValue instanceof NotebookPanel ? newValue : null);
+      }, monitor);
+      tracker.currentChanged.connect((_, panel) => injector(panel), monitor);
+      if (shell.currentWidget instanceof NotebookPanel)
+        injector(shell.currentWidget);
+      else injector(null);
       deactivator = () => {
         for (const command of added) command.dispose();
-        shell.currentChanged?.disconnect(slots.shell);
         monitor.stop();
         Signal.clearData(monitor);
-        tracker.currentChanged.disconnect(slots.tracker);
       };
       return monitor;
     },
