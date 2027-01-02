@@ -4,7 +4,7 @@ import { PathExt } from '@jupyterlab/coreutils';
 import { IDocumentManager } from '@jupyterlab/docmanager';
 import { FileDialog } from '@jupyterlab/filebrowser';
 import { INotebookContent } from '@jupyterlab/nbformat';
-import { NotebookModelFactory, NotebookPanel } from '@jupyterlab/notebook';
+import { INotebookTracker, NotebookModelFactory } from '@jupyterlab/notebook';
 import { IRenderMime } from '@jupyterlab/rendermime';
 import { ITranslator } from '@jupyterlab/translation';
 import { find } from '@lumino/algorithm';
@@ -56,14 +56,19 @@ export namespace CommandIDs {
 
 type Assignment = Rubric.Assignment;
 type Cell = Rubric.Cell;
-type CellToolbar = Rubric.Cell.Toolbar;
+type CellArgs = Partial<Cell> & Target;
 type Credentials = Workbook.Credentials;
 type Headless = Workbook.Headless;
-type Target = Credentials & { context: string | null; view: string | null };
-type Reified =
-  | { handle: Credentials | null; rubric: null; workbook: null }
-  | { handle: Credentials | null; rubric: null; workbook: Workbook }
-  | { handle: Credentials | null; rubric: Rubric; workbook: Workbook };
+type Target = Rubric.Cell.Toolbar & {
+  context?: string;
+  id?: string | null;
+  path?: string;
+  widgetId?: string;
+};
+type Reified = { handle: Credentials | null; id: string } & (
+  | { rubric: null; workbook: Workbook | null }
+  | { rubric: Rubric; workbook: Workbook }
+);
 type Resources = { resources: string[] | null };
 
 export function commands(
@@ -75,6 +80,7 @@ export function commands(
     injector: Correxit.Injector;
     registrar: Correxit.Registrar;
     submitter: Correxit.Submitter;
+    tracker: INotebookTracker;
     translator: ITranslator;
     unlocker: Correxit.Unlocker;
   }
@@ -88,6 +94,7 @@ export function commands(
     injector,
     registrar,
     submitter,
+    tracker,
     unlocker
   } = utilities;
   const trans = utilities.translator.load('correxit');
@@ -120,6 +127,8 @@ export function commands(
       ...Object.keys(rubric.cells),
       ...Object.keys(rubric.references)
     ]);
+  const needsChooser = ({ is, references }: CellArgs) =>
+    !references && (is === 'comparable' || is === 'correctable');
   const choose = (
     workbook: Workbook.Headed,
     rubric: Rubric.Unlocked,
@@ -136,14 +145,48 @@ export function commands(
       prompt: trans.__('↑ ↓ to move, Enter to confirm, Escape to cancel.'),
       title: trans.__('Choose a reference cell')
     });
-  const current = (): Workbook.Headed | null =>
-    shell.currentWidget instanceof NotebookPanel ? shell.currentWidget : null;
-  const active = (): Workbook.Headed | null => {
-    const workbook = state.workbook();
-    if (Workbook.headed(workbook) && !workbook.context.isDisposed)
-      return workbook;
-    if (workbook?.context.isDisposed) state.workbook(null);
-    return current();
+  const missing: Reified = {
+    handle: null,
+    id: '',
+    rubric: null,
+    workbook: null
+  };
+  const resolve = (args: Target): Reified => {
+    let workbook: Workbook | null;
+    if (args.context !== undefined) workbook = state.resolve(args.context);
+    else if (args.widgetId !== undefined)
+      workbook = tracker.find(panel => panel.id === args.widgetId) ?? null;
+    else if (args.path !== undefined) return missing;
+    else workbook = state.workbook();
+
+    if (!state.live(workbook)) return missing;
+
+    const id = state.cell(workbook, args);
+    return { handle: null, id, rubric: open(workbook), workbook };
+  };
+  const panelOrPath = (target: Reified): Reified => {
+    if (target.handle || Workbook.headed(target.workbook)) return target;
+    return missing;
+  };
+  const reify = async (
+    args: Target & Partial<Credentials>
+  ): Promise<Reified> => {
+    const handle =
+      args.context === undefined ? Workbook.Credentials.normalize(args) : null;
+    if (handle && args.widgetId === undefined) {
+      const id = args.id || '';
+      const workbook = await fetch(handle);
+      if (!workbook) return { handle, id, rubric: null, workbook };
+      return { handle, id, rubric: open(workbook), workbook };
+    }
+    return { ...resolve(args), handle };
+  };
+  const reference = (args: CellArgs) => {
+    const { id, rubric, workbook } = resolve(args);
+    if (!id || !rubric || rubric.locked || rubric.assignment.assignee)
+      return null;
+    const reference = Rubric.Reference.get(rubric, id);
+    return reference && { workbook, id, secret: reference.secret };
   };
   const files = (paths: string[], parent: string): string[] | null => {
     const folder = parent || '.';
@@ -181,29 +224,6 @@ export function commands(
         ? [id]
         : [];
     });
-  };
-  const reify = async (args: Partial<Target>): Promise<Reified> => {
-    const handle = Workbook.Credentials.normalize(args);
-    let workbook: Workbook | null;
-
-    // A closed view or released context must never redirect a command.
-    if (args.context) {
-      workbook = state.resolve(args.context);
-    } else if (args.view) {
-      const panel = find(
-        shell.widgets('main'),
-        widget =>
-          widget instanceof NotebookPanel && widget.content.id === args.view
-      );
-      workbook = panel instanceof NotebookPanel ? panel : null;
-    } else if (handle) {
-      workbook = await fetch(handle);
-    } else {
-      workbook = active();
-    }
-
-    if (!workbook) return { handle, rubric: null, workbook };
-    return { handle, rubric: open(workbook), workbook };
   };
   const deliver = async (
     args: Partial<Credentials & { quiet: boolean; silent: boolean }>
@@ -315,19 +335,14 @@ export function commands(
   disposables.push(
     commands.addCommand(CommandIDs.assign, {
       icon: Icons.assignment,
-      isEnabled: () => open(state.workbook())?.locked === false,
-      isVisible: () => commands.isEnabled(CommandIDs.assign),
+      isEnabled: (args: Target) => resolve(args).rubric?.locked === false,
+      isVisible: args => commands.isEnabled(CommandIDs.assign, args),
       label: trans.__('Assign workbook...'),
       execute: async (
-        args: Partial<Target & Assignment & { rubric: string }>
+        args: Target & Partial<Credentials & Assignment & { rubric: string }>
       ) => {
         const { workbook } = await reify(args);
-        if (
-          !workbook ||
-          workbook.context.isDisposed ||
-          workbook.content?.isDisposed
-        )
-          return null;
+        if (!state.live(workbook)) return null;
         // The rubric may have changed while we resolved the workbook.
         const rubric = open(workbook);
         if (!rubric || (args.rubric && args.rubric !== rubric.id)) return null;
@@ -420,19 +435,19 @@ export function commands(
   disposables.push(
     commands.addCommand(CommandIDs.certify, {
       icon: Icons.certify,
-      isEnabled: () => {
-        const rubric = open(state.workbook());
+      isEnabled: (args: Target) => {
+        const rubric = panelOrPath(resolve(args)).rubric;
         const assigned = !!rubric?.assignment.assignee;
         return assigned && !rubric.locked;
       },
-      label: () => {
-        const rubric = open(state.workbook());
+      label: (args: Target) => {
+        const rubric = panelOrPath(resolve(args)).rubric;
         return rubric?.assignment.certification
           ? trans.__('Recertify workbook...')
           : trans.__('Certify workbook...');
       },
-      execute: async (args: Partial<Credentials>) => {
-        const { rubric, workbook } = await reify(args);
+      execute: async (args: Target & Partial<Credentials>) => {
+        const { rubric, workbook } = panelOrPath(await reify(args));
         if (!rubric || rubric.locked || !rubric.assignment.assignee) return;
         try {
           await Workbook.certify(workbook, trans);
@@ -446,15 +461,15 @@ export function commands(
   disposables.push(
     commands.addCommand(CommandIDs.collect, {
       icon: Icons.certify,
-      isEnabled: () => {
-        const rubric = open(state.workbook());
+      isEnabled: (args: Target) => {
+        const rubric = panelOrPath(resolve(args)).rubric;
         if (!rubric || rubric.locked) return false;
         const { assignee, certification, collected } = rubric.assignment;
         return !!assignee && certification !== null && collected === null;
       },
       label: trans.__('Collect workbook...'),
-      execute: async (args: Partial<Credentials>) => {
-        const { rubric, workbook } = await reify(args);
+      execute: async (args: Target & Partial<Credentials>) => {
+        const { rubric, workbook } = panelOrPath(await reify(args));
         if (
           !rubric ||
           rubric.locked ||
@@ -477,11 +492,9 @@ export function commands(
   disposables.push(
     commands.addCommand(CommandIDs.comment, {
       label: trans.__('Comment on cell'),
-      execute: async (args: Partial<Cell & { comment: string }>) => {
-        const workbook = state.workbook();
-        const id = state.cell(args);
-        const rubric = open(workbook);
-        if (!workbook || !id || !rubric) return;
+      execute: async (args: CellArgs & { comment?: string }) => {
+        const { id, rubric, workbook } = resolve(args);
+        if (!id || !rubric) return;
         await Workbook.comment(workbook, id, args.comment || '');
       }
     })
@@ -490,15 +503,14 @@ export function commands(
     commands.addCommand(CommandIDs.configure, {
       className: 'correxit-configure',
       icon: ({ is }: Partial<Cell>) => (is && Icons[is]) || undefined,
-      isEnabled: (args: Partial<Cell & CellToolbar>) => {
-        const workbook = active();
-        const notebook = workbook?.context.model.sharedModel;
-        const id = state.cell(args);
-        const cell = find(notebook?.cells || [], cell => cell.id === id);
-        const references = args.references;
-        const rubric = open(workbook);
-        if (!cell || !rubric || !id || references?.includes(id)) return false;
+      isEnabled: (args: CellArgs) => {
+        const { id, rubric, workbook } = resolve(args);
+        if (!rubric || !id || args.references?.includes(id)) return false;
         if (rubric.locked || rubric.assignment.assignee) return false;
+        if (needsChooser(args) && !Workbook.headed(workbook)) return false;
+        const notebook = workbook.context.model.sharedModel;
+        const cell = find(notebook.cells, cell => cell.id === id);
+        if (!cell) return false;
         if (Rubric.has(rubric, id))
           return Rubric.get(rubric, id)?.is === args.is;
 
@@ -506,20 +518,11 @@ export function commands(
         if (!code) return args.is === 'reviewable';
         return !Rubric.Reference.get(rubric, id);
       },
-      isToggled: (args: Partial<Cell>) => {
-        const id = state.cell(args);
-        const rubric = open(active());
+      isToggled: (args: CellArgs) => {
+        const { id, rubric } = resolve(args);
         return !!rubric && !!id && Rubric.get(rubric, id)?.is === args.is;
       },
-      isVisible: (args: Partial<Cell>) => {
-        const id = state.cell(args);
-        const rubric = open(active());
-        if (!id || !rubric) return false;
-        if (rubric.locked || rubric.assignment.assignee) return false;
-        if (Rubric.has(rubric, id))
-          return Rubric.get(rubric, id)?.is === args.is;
-        return commands.isEnabled(CommandIDs.configure, args);
-      },
+      isVisible: args => commands.isEnabled(CommandIDs.configure, args),
       caption: (cell: Partial<Cell>) => {
         if (cell.is === 'answerable') return trans.__('Has known answer');
         if (cell.is === 'comparable') return trans.__('Compares to reference');
@@ -534,11 +537,11 @@ export function commands(
         if (cell.is === 'reviewable') return trans.__('Manual');
         return '';
       },
-      execute: async (args: Partial<Cell & Credentials>) => {
-        const { rubric, workbook } = await reify(args);
-        const id = state.cell(args);
+      execute: async (args: CellArgs & Partial<Credentials>) => {
+        const { id, rubric, workbook } = await reify(args);
         const is = args.is;
         if (!rubric || !id || !is || rubric.locked) return;
+        if (needsChooser(args) && !Workbook.headed(workbook)) return;
 
         const confirm = () =>
           showDialog({
@@ -580,10 +583,8 @@ export function commands(
         let references: string[] | null = args.references || null;
         if (!references) {
           const rubric = open(workbook);
-          if (!rubric || rubric.locked) return;
-          const selected = Workbook.headed(workbook)
-            ? await choose(workbook, rubric, id)
-            : null;
+          if (!rubric || rubric.locked || !Workbook.headed(workbook)) return;
+          const selected = await choose(workbook, rubric, id);
           references = selected && [selected.id];
         }
         if (!references || references.includes(id)) return;
@@ -609,21 +610,17 @@ export function commands(
   disposables.push(
     commands.addCommand(CommandIDs.convert, {
       icon: Icons.convert,
-      isEnabled: () => {
-        const workbook = state.workbook();
-        if (!workbook || conversions.has(workbook.context.model.sharedModel))
-          return false;
-        try {
-          void Workbook.open(workbook);
-          return false;
-        } catch (error) {
-          return error === Correxit.NO_CORREXIT_METADATA;
-        }
+      isEnabled: (args: Target) => {
+        const { rubric, workbook } = resolve(args);
+        if (!workbook || rubric) return false;
+        const notebook = workbook.context.model.sharedModel;
+        return !conversions.has(notebook) && !notebook.getMetadata('correxit');
       },
-      isVisible: () => commands.isEnabled(CommandIDs.convert),
+      isVisible: args => commands.isEnabled(CommandIDs.convert, args),
       label: trans.__('Convert to a workbook assignment...'),
-      execute: async (args: Partial<Credentials>) => {
-        const { workbook } = await reify({ path: args.path });
+      execute: async (args: Partial<Credentials> & Target) => {
+        const { context, path, widgetId } = args;
+        const { workbook } = await reify({ context, path, widgetId });
         if (!workbook) return;
 
         const notebook = workbook.context.model.sharedModel;
@@ -745,12 +742,10 @@ If conversion fails, Correxit restores the original notebook.`
   disposables.push(
     commands.addCommand(CommandIDs.correct, {
       icon: Icons.correct,
-      isEnabled: (args: Partial<Cell & CellToolbar>) => {
-        const workbook = state.workbook();
-        const rubric = open(workbook);
-        const id = state.cell(args);
+      isEnabled: (args: CellArgs) => {
+        const { id, rubric } = panelOrPath(resolve(args));
         if (args[Rubric.Cell.TOOLBAR] && !id) return false;
-        if (!rubric || !Workbook.headed(workbook)) return false;
+        if (!rubric) return false;
         if (!id) {
           const cells = Object.values(rubric.cells);
           const references = rubric.references;
@@ -777,27 +772,17 @@ If conversion fails, Correxit restores the original notebook.`
         );
       },
       isVisible: args => commands.isEnabled(CommandIDs.correct, args),
-      label: (args: Partial<Cell> & CellToolbar) => {
+      label: (args: CellArgs) => {
         if (!commands.isEnabled(CommandIDs.correct, args)) return '';
-        return state.cell(args)
+        return args.id || args[Rubric.Cell.TOOLBAR]
           ? trans.__('Correct cell...')
           : trans.__('Correct workbook...');
       },
-      execute: async (args: Partial<Cell & Credentials & CellToolbar>) => {
-        const { rubric, workbook } = await reify(args);
-        if (!rubric) {
+      execute: async (args: CellArgs & Partial<Credentials>) => {
+        const { id, rubric, workbook } = panelOrPath(await reify(args));
+        if (!rubric || (args[Rubric.Cell.TOOLBAR] && !id)) {
           return {
-            resolved: false,
-            score: Rubric.Score.UNSCORED,
-            spec: null,
-            verified: false
-          };
-        }
-
-        const id = state.cell(args);
-        if (args[Rubric.Cell.TOOLBAR] && !id) {
-          return {
-            resolved: true,
+            resolved: !!rubric,
             score: Rubric.Score.UNSCORED,
             spec: null,
             verified: false
@@ -858,17 +843,17 @@ If conversion fails, Correxit restores the original notebook.`
   );
   disposables.push(
     commands.addCommand(CommandIDs.draft, {
-      isEnabled: () => {
-        const rubric = open(state.workbook());
+      isEnabled: (args: Target) => {
+        const rubric = panelOrPath(resolve(args)).rubric;
         const submitted = !!rubric?.assignment.submission;
         const certified = !!rubric?.assignment.certification;
         const sealed = !!rubric?.assignment.seal;
         return !!rubric?.locked && submitted && !certified && !sealed;
       },
-      isVisible: () => commands.isEnabled(CommandIDs.draft),
+      isVisible: args => commands.isEnabled(CommandIDs.draft, args),
       label: trans.__('Revert to draft...'),
-      execute: async (args: Partial<Credentials>) => {
-        const { workbook } = await reify(args);
+      execute: async (args: Target & Partial<Credentials>) => {
+        const { workbook } = panelOrPath(await reify(args));
         if (!workbook) return;
 
         const title = trans.__('Revert to draft');
@@ -916,12 +901,10 @@ If conversion fails, Correxit restores the original notebook.`
     commands.addCommand(CommandIDs.intervene, {
       label: trans.__('Manually set cell score'),
       execute: async (
-        args: Partial<Cell & { intervention: Rubric.Score | null }>
+        args: CellArgs & { intervention?: Rubric.Score | null }
       ) => {
-        const workbook = state.workbook();
-        const id = state.cell(args);
-        const rubric = open(workbook);
-        if (!workbook || !id || !rubric) return;
+        const { id, rubric, workbook } = resolve(args);
+        if (!id || !rubric) return;
         if (args.intervention !== undefined)
           await Workbook.intervene(workbook, id, args.intervention);
         await save(workbook, false);
@@ -931,15 +914,12 @@ If conversion fails, Correxit restores the original notebook.`
   disposables.push(
     commands.addCommand(CommandIDs.lock, {
       icon: Icons.locked,
-      isEnabled: () => {
-        const workbook = state.workbook();
-        const rubric = open(workbook);
-        return !!(Workbook.headed(workbook) && rubric && !rubric.locked);
-      },
-      isVisible: () => commands.isEnabled(CommandIDs.lock),
+      isEnabled: (args: Target) =>
+        panelOrPath(resolve(args)).rubric?.locked === false,
+      isVisible: args => commands.isEnabled(CommandIDs.lock, args),
       label: trans.__('Lock'),
-      execute: async (args: Partial<Credentials>) => {
-        const { rubric, workbook } = await reify(args);
+      execute: async (args: Partial<Credentials> & Target) => {
+        const { rubric, workbook } = panelOrPath(await reify(args));
         if (!rubric) return;
         try {
           await Workbook.lock(workbook);
@@ -952,15 +932,15 @@ If conversion fails, Correxit restores the original notebook.`
   );
   disposables.push(
     commands.addCommand(CommandIDs.propagate, {
-      label: () => {
-        const rubric = open(state.workbook());
+      label: (args: Target) => {
+        const { rubric } = resolve(args);
         if (!rubric) return '';
 
         const total = rubric.assignment.roster.length;
         return trans.__('Create %1 assigned workbooks...', total);
       },
-      isEnabled: () => {
-        const rubric = open(state.workbook());
+      isEnabled: (args: Target) => {
+        const { rubric } = resolve(args);
         if (!rubric) return false;
 
         const {
@@ -969,9 +949,9 @@ If conversion fails, Correxit restores the original notebook.`
         } = rubric;
         return !locked && !!roster.length && !assignee;
       },
-      isVisible: () => commands.isEnabled(CommandIDs.propagate),
+      isVisible: args => commands.isEnabled(CommandIDs.propagate, args),
       execute: async (
-        args: Partial<Credentials & { overwrite: boolean }>
+        args: Target & Partial<Credentials & { overwrite: boolean }>
       ): Promise<AsyncIterable<[string, propagator.Emission]>> => {
         const { rubric, workbook } = await reify(args);
         if (!rubric || rubric.locked) return (async function* empty() {})();
@@ -1003,32 +983,44 @@ If conversion fails, Correxit restores the original notebook.`
     })
   );
 
-  let busy = false;
+  let busy: state.Target | null = null;
   let serial = 0;
   disposables.push(
     commands.addCommand(CommandIDs.track, {
       icon: Icons.assignment,
-      label: () => commands.label(CommandIDs.propagate),
-      isEnabled: () => !busy && commands.isEnabled(CommandIDs.propagate),
-      isVisible: () => commands.isEnabled(CommandIDs.propagate),
-      execute: ({ overwrite = false }: { overwrite?: boolean }) => {
+      label: args => commands.label(CommandIDs.propagate, args),
+      isEnabled: args =>
+        !busy && commands.isEnabled(CommandIDs.propagate, args),
+      isVisible: args => commands.isEnabled(CommandIDs.propagate, args),
+      execute: (args: Target & { overwrite?: boolean }) => {
         if (busy) return;
-        busy = true;
+        const { rubric, workbook } = resolve(args);
+        if (!rubric || rubric.locked) return;
+        const { target, dispose } = state.retain(workbook);
+        busy = target;
         commands.notifyCommandChanged(CommandIDs.track);
 
-        const rubric = open(state.workbook());
-        const name = rubric?.assignment.name || '';
-        const roster = rubric?.assignment.roster.length || 0;
+        const { overwrite = false } = args;
+        const name = rubric.assignment.name;
+        const roster = rubric.assignment.roster.length;
         const title = roster
           ? trans.__('%1 (roster: %2)', name, roster)
           : name || trans.__('Creating assigned workbooks');
         const release = () => {
-          if (!busy) return;
-          busy = false;
+          if (busy !== target) return;
+          dispose?.();
+          busy = null;
           commands.notifyCommandChanged(CommandIDs.track);
         };
         const refocus = () => shell.activateById('correxit-sidebar');
-        const options = { commands, overwrite, refocus, release, trans };
+        const options = {
+          commands,
+          overwrite,
+          refocus,
+          release,
+          target,
+          trans
+        };
         const widget = new Propagator.Widget(options);
         widget.id = `correxit-propagator-${++serial}`;
         widget.title.caption = title;
@@ -1041,7 +1033,7 @@ If conversion fails, Correxit restores the original notebook.`
   disposables.push(
     commands.addCommand(CommandIDs.enroll, {
       execute: async (
-        args: Partial<Credentials>
+        args: Target & Partial<Credentials>
       ): ReturnType<Correxit.Registrar> => {
         const { rubric, workbook } = await reify(args);
         if (!rubric) return null;
@@ -1071,11 +1063,11 @@ If conversion fails, Correxit restores the original notebook.`
   disposables.push(
     commands.addCommand(CommandIDs.refer, {
       icon: Icons.refer,
-      isEnabled: (args: Partial<Cell>) => {
-        const id = state.cell(args);
-        const rubric = open(state.workbook());
+      isEnabled: (args: CellArgs) => {
+        const { id, rubric, workbook } = resolve(args);
         if (!id || !rubric || rubric.locked) return false;
-        if (rubric.assignment.assignee) return false;
+        if (rubric.assignment.assignee || !Workbook.headed(workbook))
+          return false;
 
         const cell = Rubric.get(rubric, id);
         if (!cell) return false;
@@ -1084,9 +1076,8 @@ If conversion fails, Correxit restores the original notebook.`
       },
       isVisible: args => commands.isEnabled(CommandIDs.refer, args),
       label: trans.__('Add a reference cell'),
-      execute: async (args: Partial<Cell & Credentials>) => {
-        const { rubric: unmodified, workbook } = await reify(args);
-        const id = state.cell(args);
+      execute: async (args: CellArgs) => {
+        const { id, rubric: unmodified, workbook } = resolve(args);
         if (
           !unmodified ||
           !id ||
@@ -1118,8 +1109,7 @@ If conversion fails, Correxit restores the original notebook.`
     commands.addCommand(CommandIDs.remove, {
       className: 'correxit-remove',
       isEnabled: (args: Partial<Cell>) => {
-        const id = state.cell(args);
-        const rubric = open(state.workbook());
+        const { id, rubric } = resolve(args);
         if (!id || !rubric || rubric.locked || rubric.assignment.assignee)
           return false;
         return Rubric.has(rubric, id);
@@ -1128,8 +1118,7 @@ If conversion fails, Correxit restores the original notebook.`
       icon: Icons.remove,
       label: trans.__('Reset cell'),
       execute: async (args: Partial<Cell>) => {
-        const workbook = state.workbook();
-        const id = state.cell(args);
+        const { id, workbook } = resolve(args);
         if (workbook && id) await Workbook.remove(workbook, id);
       }
     })
@@ -1137,26 +1126,24 @@ If conversion fails, Correxit restores the original notebook.`
   disposables.push(
     commands.addCommand(CommandIDs.reset, {
       icon: Icons.reset,
-      isEnabled: () => {
-        const workbook = state.workbook();
-        const rubric = open(workbook);
+      isEnabled: (args: Target) => {
+        const { rubric, workbook } = resolve(args);
+        if (!Workbook.headed(workbook)) return false;
         if (rubric) return !rubric.locked && !rubric.assignment.assignee;
-        const notebook = workbook?.context.model.sharedModel;
-        return !!notebook?.getMetadata('correxit');
+        return !!workbook.context.model.sharedModel.getMetadata('correxit');
       },
-      isVisible: () => commands.isEnabled(CommandIDs.reset),
+      isVisible: args => commands.isEnabled(CommandIDs.reset, args),
       caption: trans.__('Deletes Correxit metadata, keeps notebook content'),
       label: trans.__('Revert to notebook...'),
-      execute: async (args: Partial<security.Secret>) => {
-        const workbook = active();
-        if (!workbook) return;
+      execute: async (args: Target & Partial<security.Secret>) => {
+        const { rubric, workbook } = resolve(args);
+        if (!Workbook.headed(workbook)) return;
 
         const { context } = workbook;
         const { path } = context;
-        const rubric = open(workbook);
         const started = Workbook.revision(workbook);
         const same = () =>
-          !context.isDisposed &&
+          state.live(workbook) &&
           context.path === path &&
           open(workbook) === rubric;
         const unchanged = () =>
@@ -1199,9 +1186,8 @@ If conversion fails, Correxit restores the original notebook.`
   disposables.push(
     commands.addCommand(CommandIDs.reweight, {
       label: trans.__('Update points'),
-      execute: async (args: Partial<Cell & { points: number }>) => {
-        const workbook = state.workbook();
-        const id = args.id || state.cell(args);
+      execute: async (args: CellArgs & { points?: number }) => {
+        const { id, workbook } = resolve(args);
         if (workbook && id && typeof args.points === 'number')
           await Workbook.reweight(workbook, id, args.points);
       }
@@ -1223,41 +1209,30 @@ If conversion fails, Correxit restores the original notebook.`
   );
   disposables.push(
     commands.addCommand(CommandIDs.share, {
-      icon: (args: Partial<Cell & CellToolbar>) => {
-        if (!commands.isEnabled(CommandIDs.share, args)) return undefined;
-        const rubric = open(state.workbook())!;
-        const id = state.cell(args);
-        const reference = Rubric.Reference.get(rubric, id)!;
-        return reference.secret ? Icons.secret : Icons.shared;
+      icon: (args: CellArgs) => {
+        const target = reference(args);
+        if (!target) return undefined;
+        return target.secret ? Icons.secret : Icons.shared;
       },
-      isEnabled: (args: Partial<Cell & CellToolbar>) => {
-        const id = state.cell(args);
-        const rubric = open(state.workbook());
-        if (!id || !rubric || rubric.locked || rubric.assignment.assignee)
-          return false;
-        return !!Rubric.Reference.get(rubric, id);
-      },
+      isEnabled: (args: CellArgs) => !!reference(args),
       isVisible: args => commands.isEnabled(CommandIDs.share, args),
-      label: (args: Partial<Cell & CellToolbar>) => {
-        if (!commands.isEnabled(CommandIDs.share, args)) return '';
-        const rubric = open(state.workbook())!;
-        const id = state.cell(args);
-        const reference = Rubric.Reference.get(rubric, id)!;
-        return reference.secret
+      label: (args: CellArgs) => {
+        const target = reference(args);
+        if (!target) return '';
+        return target.secret
           ? trans.__('Mode: secret')
           : trans.__('Mode: shared');
       },
-      execute: async (args: Partial<Cell>) => {
-        if (!commands.isEnabled(CommandIDs.share, args)) return;
-        const id = state.cell(args);
-        await Workbook.toggle(state.workbook()!, id);
+      execute: async (args: CellArgs) => {
+        const target = reference(args);
+        if (target) await Workbook.toggle(target.workbook, target.id);
       }
     })
   );
   disposables.push(
     commands.addCommand(CommandIDs.submit, {
-      isEnabled: () => {
-        const rubric = open(state.workbook());
+      isEnabled: (args: Target) => {
+        const rubric = panelOrPath(resolve(args)).rubric;
         if (!rubric?.locked || !rubric.assignment.assignee) return false;
         const { certification, seal, submission, submitted } =
           rubric.assignment;
@@ -1267,10 +1242,13 @@ If conversion fails, Correxit restores the original notebook.`
           (submission === null || seal !== null)
         );
       },
-      isVisible: () => commands.isEnabled(CommandIDs.submit),
+      isVisible: args => commands.isEnabled(CommandIDs.submit, args),
       label: trans.__('Submit assignment...'),
-      execute: async (args: Partial<Credentials>) => {
-        const { rubric, workbook } = await reify({ path: args.path });
+      execute: async (args: Target & Partial<Credentials>) => {
+        const { context, path, widgetId } = args;
+        const { rubric, workbook } = panelOrPath(
+          await reify({ context, path, widgetId })
+        );
         if (
           !rubric?.locked ||
           rubric.assignment.certification !== null ||
@@ -1311,18 +1289,21 @@ If conversion fails, Correxit restores the original notebook.`
   );
   disposables.push(
     commands.addCommand(CommandIDs.revise, {
-      isEnabled: () => {
-        const rubric = open(state.workbook());
+      isEnabled: (args: Target) => {
+        const rubric = panelOrPath(resolve(args)).rubric;
         if (!rubric?.locked) return false;
         const { certification, keys, seal, submission } = rubric.assignment;
         return (
           !!seal && !!submission && !certification && !!keys.private.assignee
         );
       },
-      isVisible: () => commands.isEnabled(CommandIDs.revise),
+      isVisible: args => commands.isEnabled(CommandIDs.revise, args),
       label: trans.__('Revise submission...'),
-      execute: async (args: Partial<Credentials>) => {
-        const { rubric, workbook } = await reify({ path: args.path });
+      execute: async (args: Target & Partial<Credentials>) => {
+        const { context, path, widgetId } = args;
+        const { rubric, workbook } = panelOrPath(
+          await reify({ context, path, widgetId })
+        );
         if (!rubric?.locked) return;
 
         const choice = await request(
@@ -1353,12 +1334,9 @@ If conversion fails, Correxit restores the original notebook.`
   disposables.push(
     commands.addCommand(CommandIDs.unlock, {
       icon: Icons.unlocked,
-      isEnabled: () => {
-        const workbook = state.workbook();
-        const rubric = open(workbook);
-        return !!(Workbook.headed(workbook) && rubric && rubric.locked);
-      },
-      isVisible: () => commands.isEnabled(CommandIDs.unlock),
+      isEnabled: (args: Target) =>
+        panelOrPath(resolve(args)).rubric?.locked === true,
+      isVisible: args => commands.isEnabled(CommandIDs.unlock, args),
       label: trans.__('Unlock'),
       usage: `
 The command execute args type is \`Partial<Workbook.Credentials>\`
@@ -1369,10 +1347,10 @@ if unlock fails. It returns a promise that resolves to either null or if
 successful, an unlocked rubric.
     `,
       execute: async (
-        args: Partial<Credentials>
+        args: Partial<Credentials> & Target
       ): Promise<Rubric.Unlocked | null> => {
         try {
-          const { handle, workbook } = await reify(args);
+          const { handle, workbook } = panelOrPath(await reify(args));
           if (!workbook) return null;
           return await Unlocker.unlock(workbook, unlocker, handle);
         } catch (error) {

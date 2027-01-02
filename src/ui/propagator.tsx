@@ -9,6 +9,7 @@ import { Message } from '@lumino/messaging';
 import React, { useEffect, useRef, useState } from 'react';
 import { Correxit } from '..';
 import type { Emission } from '../correxit/propagator';
+import type { Target } from '../correxit/state';
 import { useCommand } from '../correxit/use-command';
 
 type LogEntry = [string, Emission];
@@ -39,13 +40,13 @@ class PropagatorWidget extends ReactWidget {
 }
 
 export function Propagator(props: Propagator.Props) {
-  const { close, commands, overwrite, release, title, trans } = props;
+  const { close, commands, overwrite, release, target, title, trans } = props;
   const { propagate, redistribute } = Correxit.CommandIDs;
   const [canceled, setCanceled] = useState(false);
   const [archived, setArchived] = useState<LogEntry[] | null>(null);
   const command = canceled ? '' : propagate;
   const [timestamp] = useState(Date.now);
-  const args = { overwrite, timestamp };
+  const args = { ...target, overwrite, timestamp };
   const [log, done] = useCommand<LogEntry>(commands, command, args);
   const [attempted, setAttempted] = useState(false);
   const [retry, setRetry] = useState<Propagator.Retry | null>(null);
@@ -185,6 +186,7 @@ export namespace Propagator {
     overwrite: boolean;
     refocus: () => void;
     release: () => void;
+    target: Target;
     title: string;
     trans: TranslationBundle;
   };

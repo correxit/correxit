@@ -149,27 +149,43 @@ describe('state', () => {
     });
   });
 
+  it('retains a panel by widget ID', () => {
+    const panel = { ...dummy, id: 'panel', content: { id: 'notebook' } };
+    expect(state.retain(panel).target).toEqual({ widgetId: panel.id });
+  });
+
+  it('releases headless targets independently', () => {
+    const workbook = { ...dummy, content: null };
+    const editor = state.retain(workbook);
+    const run = state.retain(workbook);
+    expect(run.target).toEqual({ context: run.key });
+    editor.dispose?.();
+    expect(state.resolve(editor.key)).toBeNull();
+    expect(state.resolve(run.key)).toBe(workbook);
+    run.dispose?.();
+    expect(state.resolve(run.key)).toBeNull();
+  });
+
   describe('cell', () => {
     it('returns id if provided explicitly', () => {
-      expect(state.cell({ id: 'explicit-id' })).toBe('explicit-id');
+      expect(state.cell(dummy, { id: 'explicit-id' })).toBe('explicit-id');
     });
 
     it('returns active cell id if toolbar flag is set', () => {
       const activeCell = { model: { id: 'active-id' } };
       const content = { activeCell, notebookConfig: {} };
       const wb = { ...dummy, content };
-      state.workbook(wb);
-      expect(state.cell({ [Rubric.Cell.TOOLBAR]: true })).toBe('active-id');
+      const args = { [Rubric.Cell.TOOLBAR]: true };
+      expect(state.cell(wb, args)).toBe('active-id');
     });
 
     it('returns empty string if toolbar set but no active cell', () => {
-      state.workbook({ ...dummy, content: null });
-      expect(state.cell({ [Rubric.Cell.TOOLBAR]: true })).toBe('');
+      const wb = { ...dummy, content: null };
+      expect(state.cell(wb, { [Rubric.Cell.TOOLBAR]: true })).toBe('');
     });
 
     it('returns empty string if neither id nor toolbar flag provided', () => {
-      state.workbook(dummy);
-      expect(state.cell({})).toBe('');
+      expect(state.cell(dummy, {})).toBe('');
     });
   });
 });

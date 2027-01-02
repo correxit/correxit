@@ -1,12 +1,13 @@
 import { CommandRegistry } from '@lumino/commands';
 import { Correxit, Rubric, Workbook } from '..';
-import { retain } from '../correxit/state';
+import { live, retain, Target } from '../correxit/state';
 import { Draft } from './draft';
 
 /** The React-facing interface; lifecycle belongs to the sidebar widget. */
 export type Editor = {
   id: string;
   key: string;
+  target: Target;
   read: () => Draft.State;
   subscribe: (listener: () => void) => () => void;
   edit: (update: Partial<Draft.Fields>) => void;
@@ -27,10 +28,7 @@ export function create(commands: CommandRegistry) {
   const open = (workbook: Workbook | null): Editor | null => {
     if (!workbook) return null;
     const cached = drafts.get(workbook);
-    const rubric =
-      workbook.context.isDisposed || workbook.content?.isDisposed
-        ? null
-        : Workbook.open(workbook, true);
+    const rubric = live(workbook) ? Workbook.open(workbook, true) : null;
     if (rubric && cached?.id === rubric.id) {
       cached.observe(rubric.assignment, rubric.locked);
       return cached;
@@ -39,7 +37,7 @@ export function create(commands: CommandRegistry) {
     if (!rubric) return null;
 
     const { id } = rubric;
-    const context = Workbook.headless(workbook) ? retain(workbook) : null;
+    const { key, target, dispose } = retain(workbook);
     let locked = rubric.locked;
     let state = Draft.create(rubric.assignment);
     let delay: number | null = null;
@@ -71,9 +69,7 @@ export function create(commands: CommandRegistry) {
       const result = await commands
         .execute(Correxit.CommandIDs.assign, {
           ...save.changes,
-          path: workbook.context.path,
-          context: context?.id ?? null,
-          view: workbook.content?.id ?? null,
+          ...target,
           rubric: id
         })
         .catch(() => null);
@@ -89,14 +85,15 @@ export function create(commands: CommandRegistry) {
     };
     const editor: Tracked = {
       id,
-      key: workbook.content?.id ?? context!.id,
+      key,
+      target,
       dispose: () => {
         if (drafts.get(workbook) !== editor) return;
         if (delay !== null) window.clearTimeout(delay);
         notebook.metadataChanged.disconnect(refresh);
         workbook.context.disposed.disconnect(editor.dispose);
         workbook.content?.disposed.disconnect(editor.dispose);
-        context?.dispose();
+        dispose?.();
         drafts.delete(workbook);
         listeners.clear();
       },

@@ -377,9 +377,11 @@ test('track archives retry output before clearing retry state', async ({
     };
     (window as any).__correxitRestore = () => {
       app.commands.execute = execute;
+      delete (window as any).__correxitTarget;
     };
     app.commands.execute = async (id: string, args: any) => {
       if (id === 'correxit:propagate') {
+        (window as any).__correxitTarget = args.widgetId;
         return emit([
           ['Created directory fake', { type: 'mkdir', slots: ['fake'] }],
           ['------------', { type: 'separator', slots: [] }],
@@ -430,15 +432,23 @@ test('track archives retry output before clearing retry state', async ({
     };
   });
 
-  await page.evaluate(() => {
-    const app = (window as any).jupyterapp;
-    return app.commands.execute('correxit:track');
+  const source = await page.evaluate(async () => {
+    const { commands, shell } = (window as any).jupyterapp;
+    const id = shell.currentWidget.id;
+    const inject = await commands.execute('correxit:inject');
+    const pending = commands.execute('correxit:track');
+    inject(null);
+    await pending;
+    return id;
   });
 
   const widget = page.locator('.correxit-propagator');
   await widget.waitFor({ state: 'visible', timeout: 12000 });
   const retry = widget.locator('.correxit-propagator-retry');
   await expect(retry).toHaveText('Retry 1 failed');
+  expect(await page.evaluate(() => (window as any).__correxitTarget)).toBe(
+    source
+  );
   await retry.click();
   await expect(widget.locator('pre')).toContainText('Finished retrying 1');
   await expect(widget.locator('pre')).toContainText(

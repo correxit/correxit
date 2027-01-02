@@ -5,6 +5,7 @@ import React from 'react';
 import { Correxit, Rubric, Workbook } from '..';
 import * as state from '../correxit/state';
 import { Score } from './cell';
+import type * as drafts from './drafts';
 import { References } from './references';
 
 type TranslationBundle = IRenderMime.TranslationBundle;
@@ -14,9 +15,10 @@ const { get } = Rubric;
 
 export const Body: React.FC<{
   commands: CommandRegistry;
+  editor: drafts.Editor;
   trans: TranslationBundle;
   workbook: Workbook;
-}> = ({ commands, trans, workbook }) => {
+}> = ({ commands, editor, trans, workbook }) => {
   const rubric = Workbook.open(workbook, true);
   if (!rubric) return null;
 
@@ -54,7 +56,11 @@ export const Body: React.FC<{
           {...{ args: { id }, commands, id: correct }}
         />
       </div>
-      <Score {...{ commands, id, rubric, trans, workbook }} />
+      <Score
+        key={editor.key}
+        target={editor.target}
+        {...{ commands, id, rubric, trans, workbook }}
+      />
       <div className="correxit-sidebar-cell-pair">
         <CommandToolbarButtonComponent
           {...{ args: { id, is: 'answerable' }, commands, id: configure }}

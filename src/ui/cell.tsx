@@ -20,9 +20,10 @@ export const Score: React.FC<{
   commands: CommandRegistry;
   id: string;
   rubric: Rubric;
+  target: state.Target;
   trans: TranslationBundle;
   workbook: Workbook;
-}> = ({ commands, id, rubric, trans, workbook }) => {
+}> = ({ commands, id, rubric, target, trans, workbook }) => {
   const cell = get(rubric, id);
   const cached = state.report(workbook, id);
   const persisted = Rubric.Score.resolve(rubric.assignment.report, id);
@@ -75,31 +76,32 @@ export const Score: React.FC<{
     points: `correxit-sidebar-cell-score-points-${id}`,
     score: `correxit-sidebar-cell-score-value-${id}`
   };
+  const args = { ...target, id };
   const intervene = async () => {
     if (rubric.locked || !assigned) return;
     if (typeof score === 'number' && !Number.isNaN(score)) {
       const possible = typeof points === 'number' ? points : cell.points;
       const update = { comment, points: score, possible };
       const intervention = Rubric.Score.intervene(id, update);
-      await commands.execute(CommandIDs.intervene, { id, intervention });
+      await commands.execute(CommandIDs.intervene, { ...args, intervention });
       return;
     }
-    if (intervened)
-      await commands.execute(CommandIDs.intervene, { id, intervention: null });
+    if (intervened) {
+      await commands.execute(CommandIDs.intervene, {
+        ...args,
+        intervention: null
+      });
+    }
   };
   const commentate = async () => {
     if (!assigned || comment === seed.comment) return;
-    await commands.execute(CommandIDs.comment, { id, comment });
+    await commands.execute(CommandIDs.comment, { ...args, comment });
   };
   const reweight = async () => {
     const invalid = typeof points !== 'number' || Number.isNaN(points);
     if (rubric.locked || invalid || points === cell.points) return;
-    await commands.execute(CommandIDs.reweight, { id, points });
-    if (assigned && typeof score === 'number' && !Number.isNaN(score)) {
-      const manual = { comment, points: score, possible: points };
-      const intervention = Rubric.Score.intervene(id, manual);
-      await commands.execute(CommandIDs.intervene, { id, intervention });
-    }
+    await commands.execute(CommandIDs.reweight, { ...args, points });
+    if (typeof score === 'number') await intervene();
   };
   const sync = async () => {
     await commentate();

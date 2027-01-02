@@ -974,7 +974,7 @@ for (const mode of ['signing', 'encryption']) {
         save.pending = app.commands.execute('correxit:assign', {
           name: 'From first',
           path: first.context.path,
-          view: first.content.id
+          widgetId: first.id
         });
       });
       await page.waitForFunction(
@@ -990,7 +990,7 @@ for (const mode of ['signing', 'encryption']) {
         await app.commands.execute('correxit:assign', {
           resources: ['new.csv'],
           path: second.context.path,
-          view: second.content.id
+          widgetId: second.id
         });
         save.release();
         await save.pending;
@@ -1783,7 +1783,7 @@ for (const { failure, edit } of ['encryption', 'metadata'].flatMap(failure =>
           assignee: 'carol@example.com',
           name: 'Competing',
           path: held.clone.context.path,
-          view: held.clone.content.id
+          widgetId: held.clone.id
         });
       });
       await expect(area).toHaveValue(expected.join('\n'));
@@ -1838,7 +1838,7 @@ for (const { failure, edit } of ['encryption', 'metadata'].flatMap(failure =>
           roster: ['dave@example.com'],
           assignee: 'dave@example.com',
           path: held.clone.context.path,
-          view: held.clone.content.id
+          widgetId: held.clone.id
         });
       });
       await expect(area).toHaveValue('dave@example.com');

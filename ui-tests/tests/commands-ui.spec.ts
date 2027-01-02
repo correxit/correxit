@@ -1,5 +1,6 @@
+import type { IJupyterLabPageFixture } from '@jupyterlab/galata';
 import { expect, test } from './fixtures';
-import { Cell, Fixture, notebook, setup } from './utils';
+import { cd, Cell, Fixture, notebook, setup } from './utils';
 
 test.use({ autoGoto: false });
 
@@ -61,9 +62,279 @@ test('commands are disabled without a workbook rubric', async ({ page }) => {
   await dispose();
 });
 
-test('assignment saves target a view while path commands fetch headlessly', async ({
+const authored = async (page: IJupyterLabPageFixture) => {
+  const { dispose } = await prepare(page, [
+    { id: 'answer', source: '42' },
+    { id: 'reference', source: '42' }
+  ]);
+  const first = await page.evaluateHandle(async () => {
+    const { Rubric, Workbook } = (window as any).__correxit__;
+    const panel = (window as any).jupyterapp.shell.currentWidget;
+    const rubric = Rubric.create();
+    await Workbook.update(panel, {
+      ...rubric,
+      key: 'secret',
+      assignment: {
+        ...rubric.assignment,
+        keys: {
+          private: { assignee: null, author: 'priv' },
+          public: { assignee: null, author: 'pub' }
+        }
+      }
+    });
+    return panel;
+  });
+  return { first, dispose };
+};
+
+const split = async (page: IJupyterLabPageFixture) => {
+  const { first, dispose } = await authored(page);
+  await cd(page);
+  const path = await notebook(page);
+  const second = await first.evaluateHandle(panel => {
+    const { shell } = (window as any).jupyterapp;
+    const other = shell.currentWidget;
+    shell.add(other, 'main', { mode: 'split-right', ref: panel.id });
+    return other;
+  });
+  return {
+    first,
+    async dispose() {
+      await cd(page);
+      await second.evaluate(panel => panel.dispose());
+      await page.contents.deleteFile(path);
+      await dispose();
+    }
+  };
+};
+
+test('implicit commands follow the monitor even with a panel open', async ({
   page
 }) => {
+  const { first, dispose } = await authored(page);
+  try {
+    const result = await first.evaluate(async panel => {
+      const { Workbook } = (window as any).__correxit__;
+      const { commands } = (window as any).jupyterapp;
+      await panel.context.save();
+      const headless = await commands.execute('correxit:fetch', {
+        path: panel.context.path,
+        key: 'secret'
+      });
+      try {
+        (await commands.execute('correxit:inject'))(headless);
+        const args = { id: 'answer', is: 'correctable' };
+        const chooser = commands.isEnabled('correxit:configure', args);
+        const reset = commands.isEnabled('correxit:reset');
+        await commands.execute('correxit:configure', {
+          ...args,
+          references: ['reference']
+        });
+        const refer = commands.isEnabled('correxit:refer', args);
+        await commands.execute('correxit:refer', {
+          id: 'answer',
+          path: 'missing.ipynb'
+        });
+        const configured = commands.isToggled('correxit:configure', args);
+
+        (await commands.execute('correxit:inject'))(null);
+        const idle = await commands.execute('correxit:assign', {
+          name: 'Wrong'
+        });
+        const rubric = Workbook.open(panel);
+        return { chooser, reset, refer, configured, idle, cells: rubric.cells };
+      } finally {
+        (await commands.execute('correxit:inject'))(panel);
+        headless.context.dispose();
+      }
+    });
+    expect(result).toEqual({
+      chooser: false,
+      reset: false,
+      refer: false,
+      configured: true,
+      idle: null,
+      cells: {}
+    });
+  } finally {
+    await dispose();
+  }
+});
+
+test('review cannot submit or certify the monitored workbook', async ({
+  page
+}) => {
+  const { first, dispose } = await authored(page);
+  try {
+    const result = await first.evaluate(async panel => {
+      const { Workbook } = (window as any).__correxit__;
+      const { commands } = (window as any).jupyterapp;
+      const path = panel.context.path;
+      await panel.context.save();
+      const workbook = await commands.execute('correxit:fetch', {
+        path,
+        key: 'secret'
+      });
+      try {
+        const assignee = 'student@example.com';
+        await Workbook.assign(workbook, { assignee, roster: [assignee] });
+        (await commands.execute('correxit:inject'))(workbook);
+        const enabled: string[] = [];
+        const check = async (...names: string[]) => {
+          for (const name of names) {
+            const id = 'correxit:' + name;
+            if (commands.isEnabled(id)) enabled.push(name);
+            await commands.execute(id);
+          }
+        };
+        await check('certify', 'collect', 'lock');
+        const unlocked = !Workbook.open(workbook).locked;
+        await Workbook.lock(workbook);
+        const locked = Workbook.open(workbook);
+        await check('submit', 'revise', 'draft', 'unlock', 'reset');
+        const unchanged = Workbook.open(workbook) === locked;
+        return { enabled, unlocked, unchanged };
+      } finally {
+        (await commands.execute('correxit:inject'))(panel);
+        workbook.context.dispose();
+      }
+    });
+    expect(result).toEqual({
+      enabled: [],
+      unlocked: true,
+      unchanged: true
+    });
+  } finally {
+    await dispose();
+  }
+});
+
+test('reweighting keeps the score on its original workbook', async ({
+  page
+}) => {
+  const { first, dispose } = await authored(page);
+  try {
+    await first.evaluate(async panel => {
+      const { Rubric, Workbook } = (window as any).__correxit__;
+      const { commands } = (window as any).jupyterapp;
+      panel.content.activeCellIndex = 0;
+      const id = 'answer';
+      await commands.execute('correxit:configure', { id, is: 'reviewable' });
+      const assignee = 'student@example.com';
+      await Workbook.assign(panel, { assignee, roster: [assignee] });
+      const score = Rubric.Score.intervene(id, {
+        comment: 'Good',
+        points: 1,
+        possible: 1
+      });
+      await Workbook.intervene(panel, id, score);
+      await commands.execute('correxit:launch');
+      const inject = await commands.execute('correxit:inject');
+      const leave = (_: any, event: any) => {
+        if (event.id !== 'correxit:reweight') return;
+        commands.commandExecuted.disconnect(leave);
+        inject(null);
+      };
+      commands.commandExecuted.connect(leave);
+    });
+    const points = page.getByRole('spinbutton', { name: 'Points possible' });
+    await points.fill('3');
+    await points.blur();
+    await expect
+      .poll(() =>
+        first.evaluate(panel => {
+          const { Workbook } = (window as any).__correxit__;
+          const { report } = Workbook.open(panel).assignment;
+          return report.interventions.answer;
+        })
+      )
+      .toMatchObject({ comment: 'Good', points: 1, possible: 3 });
+  } finally {
+    await dispose();
+  }
+});
+
+test('an inactive notebook toolbar updates when locked', async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 900 });
+  const { first, dispose } = await split(page);
+  try {
+    const version = await page.evaluate(
+      () => (window as any).jupyterapp.version
+    );
+    const [major, minor] = version.split('.').map(Number);
+    test.skip(major === 4 && minor < 7, 'Toolbar widget IDs need Lab 4.7');
+    const result = await first.evaluate(async panel => {
+      const { commands, shell } = (window as any).jupyterapp;
+      const items = Array.from(panel.toolbar.children());
+      const button = (command: string) =>
+        items.find((item: any) => item.commandId === command) as any;
+      const lock = button('correxit:lock');
+      const unlock = button('correxit:unlock');
+      const visible = () =>
+        [lock, unlock].map(item => !item.hasClass('lm-mod-hidden'));
+      const before = visible();
+      const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
+      await new Promise<void>(resolve => {
+        const executed = (_: any, { id, result }: any) => {
+          if (id !== 'correxit:lock') return;
+          commands.commandExecuted.disconnect(executed);
+          resolve(result);
+        };
+        commands.commandExecuted.connect(executed);
+        lock.node.querySelector('[data-command]').dispatchEvent(key);
+      });
+      return {
+        before,
+        after: visible(),
+        inactive: shell.currentWidget !== panel,
+        current: commands.isEnabled('correxit:convert'),
+        stale: commands.isEnabled('correxit:convert', { widgetId: 'closed' })
+      };
+    });
+    expect(result).toEqual({
+      before: [true, false],
+      after: [false, true],
+      inactive: true,
+      current: true,
+      stale: false
+    });
+  } finally {
+    await dispose();
+  }
+});
+
+test('cell commands keep the cell selected at invocation', async ({ page }) => {
+  const { first, dispose } = await split(page);
+  try {
+    const result = await first.evaluate(async panel => {
+      const { Rubric } = (window as any).__correxit__;
+      const { commands } = (window as any).jupyterapp;
+      const cell = { widgetId: panel.id, [Rubric.Cell.TOOLBAR]: true };
+      const args = { ...cell, is: 'comparable', references: ['reference'] };
+      panel.content.activeCellIndex = 0;
+      const pending = commands.execute('correxit:configure', args);
+      panel.content.activeCellIndex = 1;
+      await pending;
+
+      panel.content.activeCellIndex = 0;
+      const configured = commands.isToggled('correxit:configure', args);
+      const correct = commands.isVisible('correxit:correct', cell);
+      panel.content.activeCellIndex = 1;
+      await commands.execute('correxit:share', cell);
+      const shared = commands.label('correxit:share', cell);
+      return { configured, correct, shared };
+    });
+    expect(result).toEqual({
+      configured: true,
+      correct: true,
+      shared: 'Mode: shared'
+    });
+  } finally {
+    await dispose();
+  }
+});
+
+test('assignment saves prefer the panel over the path', async ({ page }) => {
   const { dispose } = await prepare(page, [{ id: 'cell', source: 'x = 1' }]);
 
   try {
@@ -84,11 +355,11 @@ test('assignment saves target a view while path commands fetch headlessly', asyn
         }
       });
       const path = panel.context.path;
-      const view = panel.content.id;
+      const widgetId = panel.id;
       await panel.context.rename(`${path}.renamed.ipynb`);
       try {
         await app.commands.execute('correxit:assign', {
-          view,
+          widgetId,
           path,
           rubric: created.id,
           name: 'Open'
@@ -98,13 +369,13 @@ test('assignment saves target a view while path commands fetch headlessly', asyn
       }
       const name = Workbook.open(panel).assignment.name;
       const missing = await app.commands.execute('correxit:assign', {
-        view: 'closed-view',
+        widgetId: 'closed-panel',
         path,
         rubric: created.id,
         name: 'Wrong'
       });
       const stale = await app.commands.execute('correxit:assign', {
-        view,
+        widgetId,
         rubric: 'replaced-rubric',
         name: 'Wrong'
       });
@@ -154,7 +425,7 @@ test('assignment saves target a view while path commands fetch headlessly', asyn
 });
 
 for (const change of ['replacement', 'closure']) {
-  test(`assignment rejects ${change} during view resolution`, async ({
+  test(`assignment rejects ${change} during panel resolution`, async ({
     page
   }) => {
     const { dispose } = await prepare(page, [{ id: 'cell', source: 'x = 1' }]);
@@ -177,7 +448,7 @@ for (const change of ['replacement', 'closure']) {
         };
         await Workbook.update(panel, original);
         const pending = app.commands.execute('correxit:assign', {
-          view: panel.content.id,
+          widgetId: panel.id,
           path: panel.context.path,
           rubric: created.id,
           name: 'Stale edit'

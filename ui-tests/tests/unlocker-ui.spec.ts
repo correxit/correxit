@@ -125,8 +125,19 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
       const damaged = workbook.context.model.toJSON();
       (damaged.metadata.correxit as any).cxtformat = 999;
       Workbook.restore(workbook, damaged);
+      await app.commands.execute('docmanager:clone');
+      const clone = app.shell.currentWidget;
+      const before = notebook.cells[0].getSource();
+      const secret = { key: student, passphrase: null };
+      const pending = Workbook.recover(clone, secret);
+      clone.dispose();
+      const abandoned = await pending;
+      const unchanged = notebook.cells[0].getSource() === before;
+      app.shell.activateById(workbook.id);
       await app.commands.execute('correxit:reset');
       return {
+        abandoned,
+        unchanged,
         issued: { directory, paths: [path] },
         recovery,
         rubric: created.id,
@@ -148,6 +159,8 @@ test('a hosted unlocker supports the full lifecycle without passphrases', async 
     }
   });
 
+  expect(result.abandoned).toBe(0);
+  expect(result.unchanged).toBe(true);
   expect(result.saved).toBe(true);
   expect(result.unlocked).toBe(true);
   expect(result.sealed).toBe(true);
